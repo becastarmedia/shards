@@ -2336,7 +2336,7 @@ const Core = (() => {
     if (Array.isArray(o.pos) && o.map >= 2) { const k = (o.map === 2 ? 1.625 : 1) * (o.map < 4 ? 2.2885 : 1), h = Math.hypot(+o.pos[0], +o.pos[1]) < 34 ? 1 : k; s.pos = [Math.round(n(o.pos[0] * h, -950, 950, 0)), Math.round(n(o.pos[1] * h, -950, 950, 5))]; }     // map 1 was the round world: those saves start at the hub; maps 2 and 3 were the same land, but smaller
     if (Array.isArray(o.open)) s.open = Object.keys(DUNGEONS).filter(k => o.open.includes(k)); for (const k in o.box || {}) if (/^[a-z]{3,8}\d$/.test(k) && o.box[k] > Date.now()) s.box[k] = n(o.box[k], 0, Date.now() + 36e5, 0);
     for (const T of TIERS) if (o.way && o.way[T.d]) s.way[T.d] = 1;
-    if (o.opt) { s.opt.sound = o.opt.sound ? 1 : 0; if (Number.isFinite(o.opt.music)) s.opt.music = Math.max(0, Math.min(100, Math.round(o.opt.music))); s.opt.autogear = o.opt.autogear ? 1 : 0; if (['auto', 'low', 'high'].includes(o.opt.gfx)) s.opt.gfx = o.opt.gfx; }
+    if (o.opt) { s.opt.sound = o.opt.sound ? 1 : 0; if (Number.isFinite(o.opt.music)) s.opt.music = Math.max(0, Math.min(100, Math.round(o.opt.music))); s.opt.autogear = o.opt.autogear ? 1 : 0; if (['auto', 'low', 'medium', 'high'].includes(o.opt.gfx)) s.opt.gfx = o.opt.gfx; }
     if (o.les && typeof o.les === 'object') for (const k of [...Object.keys(SKILLS), 'start', 'story']) if (o.les[k] === 1 || o.les[k] === 2) s.les[k] = o.les[k];
     s.tut = !Array.isArray(o.tut) ? null : o.les ? [Math.floor(n(o.tut[0], 0, 15, 0)), Math.floor(n(o.tut[1], -1, 9, 0)), Math.floor(n(o.tut[2], 0, 99, 0)), o.tut[3] ? 1 : 0] : [0, 0, 0, 0];      // null: saves from before the tutorial know the game already
     if (o.hush && Array.isArray(o.hush.t)) s.hush = { t: [...new Set(o.hush.t.filter(k => /^[a-z]{2,9}$/.test(k)))].slice(0, 20), b: Math.floor(n(o.hush.b, 0, 2, 0)), k: Math.floor(n(o.hush.k, 0, 1e6, 0)) };
@@ -5029,7 +5029,7 @@ const Keep = (() => {
 const Render = (() => {
   const cv = document.getElementById('c'), HALF = World.HALF, N = World.N, H = World.heightAt;
   const touch = matchMedia('(pointer:coarse)').matches, calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const R = new THREE.WebGLRenderer({ canvas: cv, antialias: !touch, powerPreference: 'low-power' }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(48, 1, .3, 150);
+  const R = new THREE.WebGLRenderer({ canvas: cv, antialias: !touch, stencil: false, powerPreference: 'high-performance' }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(48, 1, .3, 150);
   const LOOK = { // ground a, ground b, sky, light
     N: ['#86994c', '#66803f', '#b4d3e2', '#ffe9bd'], G: ['#5b8a40', '#45703a', '#a3cdb8', '#f8f0be'], I: ['#8f8570', '#756f62', '#c0bfc0', '#ffe6c2'], T: ['#d8c088', '#a8b475', '#a3d6e8', '#fff0cc'], F: ['#e8eef0', '#c3d4de', '#cfe2ec', '#fff2e0'],
     S: ['#928a50', '#776f45', '#a49cb0', '#ffe8ac'], E: ['#6e4c3f', '#533731', '#d9905f', '#ffcf9f'], H: ['#5f526c', '#493f57', '#75648f', '#e2cbf2'], U: ['#dcb262', '#bfa654', '#f4d59a', '#ffe9b0'], D: ['#e6cb8c', '#d2ae6c', '#f0d8a4', '#fff0c4'],
@@ -5039,7 +5039,14 @@ const Render = (() => {
   const C = h => new THREE.Color(h), sky = C(LOOK.N[2]); scene.background = sky; scene.fog = new THREE.Fog(sky, touch ? 26 : 34, touch ? 78 : 104);
   const hemi = new THREE.HemisphereLight('#cfe0f2', '#86704f', .64), sun = new THREE.DirectionalLight('#ffe9bd', .78); scene.add(hemi, sun, sun.target); sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -.002;
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
-  let high = false; function quality(q) { high = q === 'high' || (q === 'auto' && !touch); R.shadowMap.enabled = high; sun.castShadow = high; R.setPixelRatio(Math.min(devicePixelRatio || 1, high ? 2 : 1.4)); scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); size(); }
+  // Quality tiers: 0 low, 1 medium, 2 high. 'auto' starts at medium on
+  // touch (high on desktop) and steps down/up with the measured frame
+  // time, so a phone that struggles gets a lighter scene by itself.
+  let qMode = 'auto', tier = touch ? 1 : 2, high = false, qCool = 0, qAcc = 0, qN = 0;
+  const PR = [1, 1.25, 2], FOGF = touch ? [54, 66, 78] : [72, 88, 104], REACH = [30, 36, 50];
+  function applyTier() { high = tier === 2; const sh = R.shadowMap.enabled; R.shadowMap.enabled = high; sun.castShadow = high; R.setPixelRatio(Math.min(devicePixelRatio || 1, PR[tier])); if (sh !== high) scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); size(); }
+  function quality(q) { qMode = q; tier = q === 'high' ? 2 : q === 'medium' ? 1 : q === 'low' ? 0 : touch ? 1 : 2; qCool = 240; qAcc = 0; qN = 0; applyTier(); }
+  function adapt(dt) { if (qMode !== 'auto') return; if (qCool > 0) { qCool--; return; } qAcc += dt; if (++qN < 90) return; const avg = qAcc / qN; qAcc = 0; qN = 0; const max = touch ? 1 : 2; if (avg > .024 && tier > 0) { tier--; qCool = 360; applyTier(); } else if (avg < .0135 && tier < max) { tier++; qCool = 600; applyTier(); } }
   function size() { const w = cv.clientWidth || innerWidth, h = cv.clientHeight || innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 58 : 46; cam.updateProjectionMatrix(); }
   addEventListener('resize', size);
 
@@ -5052,14 +5059,14 @@ const Render = (() => {
   function ground(x, z, y) {
     c1.setRGB(0, 0, 0); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) { const L = LC[World.regionAt(x + a * 1.2, z + b * 1.2)], n = World.noise(x * .22, z * .22); c1.r += (L[0].r + (L[1].r - L[0].r) * n) / 5; c1.g += (L[0].g + (L[1].g - L[0].g) * n) / 5; c1.b += (L[0].b + (L[1].b - L[0].b) * n) / 5; }
     const worn = World.noise(x * .16 + 30, z * .16); if (worn > .68) c1.lerp(dirt, (worn - .68) * 1.6); const wet = World.riverDist(x, z); if (y < .35 && World.shoreAt(x, z) < 9 || wet < .9 || nearPond(x, z, .9)) c1.lerp(sand, .75); const dry = World.sandAt(x, z); if (dry > -.12) { const n = World.noise(x * .09, z * .09 + 5), t = Math.min(1, (dry + .12) * 5) * (wet < 1.5 ? .3 : 1); c1.lerp(dune[0], t).lerp(dune[1], t * n * .6); } steep(x, z, y); const w = World.roadDist(x, z); if (w < 2.1) c1.lerp(road, Math.min(1, 2.1 - w) * .85);
-    const f = .95 + World.hash(Math.round(x), Math.round(z)) * .1, p = World.paveAt(x, z); c1.multiplyScalar(f); for (const l of [...World.lairs, ...World.nests]) { const q = Math.hypot(x - l.x, z - l.z); if (q < l.r + 1) c1.lerp(lairC[l.d], Math.min(.6, (l.r + 1 - q) * .3)); } if (p > 0) c1.lerp(pave, p); return p;
+    const f = .95 + World.hash(Math.round(x), Math.round(z)) * .1, p = paveOn ? World.paveAt(x, z) : 0; c1.multiplyScalar(f); for (const l of [...World.lairs, ...World.nests]) { const q = Math.hypot(x - l.x, z - l.z); if (q < l.r + 1) c1.lerp(lairC[l.d], Math.min(.6, (l.r + 1 - q) * .3)); } if (p > 0) c1.lerp(pave, p); return p;
   }
   // a piece of land is made when you come near it, and drawn on the minimap at the same time
   const PC = { E: '#ff7a2a', H: '#6a3fae', F: '#a6e2f6', S: '#6f86c8', U: '#f0c050', G: '#3f9a86', I: '#5f7f94' }; mg.fillStyle = '#2a5f86'; mg.fillRect(0, 0, N, N);
   const hvAt = (i, j) => World.hv[Math.min(N, Math.max(0, j)) * W1 + Math.min(N, Math.max(0, i))]; let landQ = []; for (let cz = 0; cz < N; cz += CH) for (let cx = 0; cx < N; cx += CH) { let above = false; for (let j = cz; j <= cz + CH && !above; j++) for (let i = cx; i <= cx + CH; i++) if (hvAt(i, j) > -2.2) { above = true; break; } if (above) landQ.push([cx, cz, cx + CH / 2 - HALF, cz + CH / 2 - HALF]); }
   // everything that is made when you come near is taken down again when you are far away: x, z, r and how to take it down
   const made = [], drop = (g, geos = 1) => { open3.remove(g); if (geos) g.traverse(o => o.geometry && o.geometry.dispose()); }, forget = (l, f) => { for (let i = l.length; i--;) if (f(l[i])) l.splice(i, 1); };
-  function raiseLand([cx, cz, mx, mz]) {
+  let paveOn = true; function raiseLand([cx, cz, mx, mz]) { paveOn = World.towns.some(c => Math.abs(c.x - mx) < 92 && Math.abs(c.z - mz) < 92);
     const pos = [], nor = [], col = [], tx = [], ix = [], P = pools.filter(p => Math.abs(p.x - mx) < 30 + p.r && Math.abs(p.z - mz) < 30 + p.r);
     for (let j = cz; j <= cz + CH; j++) for (let i = cx; i <= cx + CH; i++) {
       const x = i - HALF - .5, z = j - HALF - .5, y = hvAt(i, j), nx = hvAt(i - 1, j) - hvAt(i + 1, j), nz = hvAt(i, j - 1) - hvAt(i, j + 1), l = Math.hypot(nx, 2, nz), s = ground(x, z, y);
@@ -5129,7 +5136,7 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     (e.im || []).forEach(m => { const q = new THREE.Mesh(m.geometry, m.material); q.castShadow = true; if (m.customDepthMaterial) q.customDepthMaterial = m.customDepthMaterial; q.position.y = -.31; q.rotation.y = e.ry || 0; q.scale.setScalar(e.s); g.add(q); }); g.position.set(e.x, y, e.z); scene.add(g); falls.push({ e, g, y, ux, uz, ax: new THREE.Vector3(uz, 0, -ux), t: .12 });
   }
   // grass and tufts: crossed cards that sway in the wind, thick in patches and absent on roads; made per cell when you come near
-  const GR = { N: ['#5c7030', '#a9bb58'], G: ['#3f6a2c', '#86b04a'], I: ['#6f6a4a', '#aaa070'], T: ['#8a8c4c', '#cfc983'], F: ['#9fb4b4', '#f0f6f6'], S: ['#77703a', '#cdb95a'], E: ['#4a2e26', '#a8542e'], H: ['#40344f', '#8a68b0'], U: ['#a88436', '#f0cc68'], D: ['#9a8a4c', '#e0cc88'] }, many = touch ? 1500 : 4000, tuft = {};
+  const GR = { N: ['#5c7030', '#a9bb58'], G: ['#3f6a2c', '#86b04a'], I: ['#6f6a4a', '#aaa070'], T: ['#8a8c4c', '#cfc983'], F: ['#9fb4b4', '#f0f6f6'], S: ['#77703a', '#cdb95a'], E: ['#4a2e26', '#a8542e'], H: ['#40344f', '#8a68b0'], U: ['#a88436', '#f0cc68'], D: ['#9a8a4c', '#e0cc88'] }, many = touch ? 900 : 4000, tuft = {};
   function grass([ci, cj, g]) {
     const undo = (jobs.get(g) || []).map(f => f()); made.push({ x: (ci + .5) * CELL, z: (cj + .5) * CELL, r: 170, off() { undo.forEach(f => f()); for (const m of g.children.slice()) if (m.isInstancedMesh) { g.remove(m); m.dispose(); } grassQ.push([ci, cj, g]); } });
     const by = {}; for (let i = 0; i < many; i++) { const k = ci * 731 + cj * 97, x = (ci + World.hash(i, k)) * CELL, z = (cj + World.hash(i, k + 13)) * CELL, X = Math.round(x), Z = Math.round(z); if (World.zoneAt(X, Z) || World.noise(x * .3 + 9, z * .3) < .42 || World.isBlocked(X, Z) || World.roomAt(X, Z) || World.onBridge(X, Z) || H(x, z) < .4) continue; const dry = World.sandAt(x, z) > -.05, d = dry ? 'D' : World.regionAt(X, Z); if (World.hash(i, k + 5) > (dry ? .12 : /[NG]/.test(d) ? 1 : /[EIF]/.test(d) ? .35 : .6) || World.roadDist(x, z) < 1.7 || World.paveAt(x, z) > 0 || nearPond(x, z, .6) || World.nests.some(c => Math.hypot(c.x - x, c.z - z) < 5.4)) continue; (by[d] = by[d] || []).push({ x, z, s: .6 + World.hash(i, 5) * .7, ry: i }); }
@@ -5165,14 +5172,14 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
   function raiseNear(x, z, all) {
     if (World.zoneAt(x, z)) return;
     frame.n++;
-    const deadline = performance.now() + (all ? 1e9 : touch ? 7 : 11);
+    const deadline = performance.now() + (all ? 1e9 : touch ? 2.5 : 6); let built = 0;
     const near = (l, X, Z, r) => { const q = []; for (const e of l) { const dx = X(e) - x, dz = Z(e) - z, d = dx * dx + dz * dz; if (d < r * r) q.push([d, e]); } q.sort((a, b) => a[0] - b[0]); return q; };
-    const run = (l, X, Z, r, f, min) => { const q = near(l, X, Z, r); if (!q.length) return l; const done = new Set(); let n = 0; for (const [, e] of q) { if (n >= min && performance.now() > deadline) break; f(e); done.add(e); n++; } return l.filter(e => !done.has(e)); };
+    const run = (l, X, Z, r, f) => { const q = near(l, X, Z, r); if (!q.length) return l; const done = new Set(); for (const [, e] of q) { if (built >= 1 && performance.now() > deadline) break; f(e); done.add(e); built++; } return done.size ? l.filter(e => !done.has(e)) : l; };
     if (frame.n % 40 < 4 || all) for (let i = made.length; i--;) { const o = made[i]; if (Math.max(Math.abs(o.x - x), Math.abs(o.z - z)) > o.r) { made.splice(i, 1); o.off(); } }
-    landQ = run(landQ, e => e[2], e => e[3], touch ? 100 : 124, raiseLand, all ? 999 : 6);
-    { const c = all ? null : townQ.filter(c => c.part && Math.hypot(c.x - x, c.z - z) < 150).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c || !Town.warm(c)) townQ = run(townQ, c => c.x, c => c.z, 112, raise, 1); }
-    siteQ = run(siteQ, c => c.x, c => c.z, 125, raiseSite, 1);
-    if (all || performance.now() < deadline) { const q = near(grassQ, e => (e[0] + .5) * CELL, e => (e[1] + .5) * CELL, 112); const done = new Set(); let n = 0; for (const [, e] of q) { if (n >= 1 && performance.now() > deadline) break; grass(e); done.add(e); n++; } if (done.size) grassQ = grassQ.filter(e => !done.has(e)); }
+    landQ = run(landQ, e => e[2], e => e[3], touch ? 88 : 124, raiseLand);
+    { const c = all ? null : townQ.filter(c => c.part && Math.hypot(c.x - x, c.z - z) < 150).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c || !Town.warm(c)) townQ = run(townQ, c => c.x, c => c.z, touch ? 96 : 112, raise); }
+    siteQ = run(siteQ, c => c.x, c => c.z, touch ? 104 : 125, raiseSite);
+    if (all || performance.now() < deadline) { const q = near(grassQ, e => (e[0] + .5) * CELL, e => (e[1] + .5) * CELL, touch ? 88 : 112); const done = new Set(); for (const [, e] of q) { if (built >= 1 && performance.now() > deadline) break; grass(e); done.add(e); built++; } if (done.size) grassQ = grassQ.filter(e => !done.has(e)); }
   }
   // Creature skins (part2.js) arrive after the first frame: drop the loose
   // placeholder bodies so they are rebuilt with their real skins, one per
@@ -5334,7 +5341,8 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     const s = Math.sin(h.ry), q = Math.cos(h.ry), near = keep.lights[f].map(([u, y, v]) => [h.x + q * u + s * v, h.y + y, h.z - s * u + q * v]).map(l => [Math.hypot(l[0] - P.x, l[2] - P.z), l]).sort((a, b) => a[0] - b[0]);
     torches.forEach((o, i) => { const l = near[i]; o.intensity = l ? (f > 2 ? .9 * (1 - day) : .75 - day * .3) + Math.sin(T * 9 + i * 2) * .05 : 0; if (l) o.position.set(...l[1]); o.color.set('#ffb066'); });
   }
-  function frame(P, dt, T) {
+  const o3Ents = World.ents.filter(e => e.o3), m3Ents = World.ents.filter(e => e.m3), tickEnts = o3Ents.filter(e => e.o3.userData.tick), ripNodes = nodes.filter(e => e.rip);
+  function frame(P, dt, T) { adapt(dt);
     const y = H(P.x, P.z), k = Math.min(1, dt * 9); view.x += (P.x - view.x) * k; view.z += (P.z - view.z) * k; view.y += (y - view.y) * k;
     // keep houses and town walls out of the view: come closer until nothing stands in between
     inside = World.roomAt(P.x, P.z); open(inside);
@@ -5347,12 +5355,12 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     // day and night: full light from 8 to 17, dark from 21 to 5
     const hr = view.face ? 12 : hourOf(Date.now()), day = Math.max(0, Math.min(1, hr < 12 ? (hr - 4.5) / 3 : (21 - hr) / 3.5)), dusk = Math.max(0, 1 - Math.abs(day - .45) * 2.4), L = LOOK[World.sandAt(P.x, P.z) > 0 ? 'D' : P.region]; night.value = 1 - day;
     lk.sky.set(L[2]).multiplyScalar(.2 + day * .8); lk.sky.lerp(lk.warm, dusk * .35); lk.sky.b += (1 - day) * .1; lk.sun.set(L[3]).lerp(lk.moon, (1 - day) * .8).lerp(lk.warm, dusk * .5); const kk = frame.on ? Math.min(1, dt * 1.5) : 1; frame.on = 1;
-    if ((!cave || cave.sky) && torches[0].intensity) { torches.forEach(l => { l.intensity = 0; }); scene.background = sky; scene.fog.near = touch ? 26 : 34; scene.fog.far = touch ? 78 : 104; } sky.lerp(lk.sky, kk); scene.fog.color.copy(sky); sun.color.lerp(lk.sun, kk); sun.intensity = .42 + day * .36; hemi.intensity = .5 + day * .14; lantern.intensity = Math.max(inside ? .4 : 0, (1 - day) * .75); lantern.position.set(P.x, y + 2.6, P.z); hemi.color.set('#cfe0f2').lerp(lk.moon, (1 - day) * .5); for (const w of lit) w.visible = day < .55;
-    sun.position.set(view.x + 14, view.y + 26, view.z + 10); sun.target.position.set(view.x, view.y, view.z); { const far = frame.x !== undefined && Math.hypot(P.x - frame.x, P.z - frame.z) > 40; raiseNear(P.x - off.x, P.z - off.z, far); frame.x = P.x; frame.z = P.z; } const zk = World.zoneAt(P.x, P.z); if (zk !== (cave ? cave.k : 0)) enter(zk); if (cave && !cave.sky) underground(P, y, T); if (keep) indoors(P, T, day);
+    if ((!cave || cave.sky) && torches[0].intensity) { torches.forEach(l => { l.intensity = 0; }); scene.background = sky; scene.fog.near = touch ? 26 : 34; scene.fog.far = FOGF[tier]; } sky.lerp(lk.sky, kk); scene.fog.color.copy(sky); sun.color.lerp(lk.sun, kk); sun.intensity = .42 + day * .36; hemi.intensity = .5 + day * .14; lantern.intensity = Math.max(inside ? .4 : 0, (1 - day) * .75); lantern.position.set(P.x, y + 2.6, P.z); hemi.color.set('#cfe0f2').lerp(lk.moon, (1 - day) * .5); for (const w of lit) w.visible = day < .55;
+    sun.position.set(view.x + 14, view.y + 26, view.z + 10); sun.target.position.set(view.x, view.y, view.z); { const far = frame.x !== undefined && Math.hypot(P.x - frame.x, P.z - frame.z) > 40; if (far || !touch || T - (frame.lr || 0) > .05) { frame.lr = T; raiseNear(P.x - off.x, P.z - off.z, far); } frame.x = P.x; frame.z = P.z; } const zk = World.zoneAt(P.x, P.z); if (zk !== (cave ? cave.k : 0)) enter(zk); if (cave && !cave.sky) underground(P, y, T); if (keep) indoors(P, T, day);
     // the feet go to the right distance from the work, within a step of where the player is
     const st = P.stand, want = st && P.act !== 'walk' ? [st[0] - P.x, st[1] - P.z] : [0, 0], q0 = Math.min(1, dt * 7), wl = Math.hypot(...want), cap = wl > 1.4 ? 1.4 / wl : 1; pl.off = pl.off || [0, 0]; pl.off = pl.off.map((v, i) => v + (want[i] * cap - v) * q0);
     const X = P.x + pl.off[0], Z = P.z + pl.off[1]; if (P.flinch) { P.flinch = 0; pl.flinch = 1; } pl.root.position.set(X, H(X, Z), Z); pl.yaw = turn(pl.yaw, P.yaw, Math.min(1, dt * 12)); pl.root.rotation.y = pl.yaw; const B = P.beat || {}; pose(pl, P.act, dt, { ...B, swing: B.pre == null ? P.swing : 0, water: floatAt(pl, X, Z, B.fish) }, T); stepNodes(dt);
-    let made = 0; const reach = touch ? 38 : 50, here = cave ? cave.k : 0;   // the zones lie at sea: nobody may see into them from the shore
+    let made = 0; const reach = REACH[tier], here = cave ? cave.k : 0;   // the zones lie at sea: nobody may see into them from the shore
     for (const e of movers) {
       const q = Math.hypot(e.px - view.x, e.pz - view.z), near = q < reach && !(e.dead > 0 && !(e.fall > 0)) && !(view.face && q < 7) && World.zoneAt(e.px, e.pz) === here; if (!near) { if (e.a) e.a.root.visible = false; continue; } if (!e.a) { if (made++) continue; e.a = body(e); }
       const a = e.a; a.root.visible = true; a.root.position.set(e.px, H(e.px, e.pz), e.pz); a.yaw = turn(a.yaw, e.yaw || 0, Math.min(1, dt * 8)); a.root.rotation.y = a.yaw; const over = e.fall > 0 ? Math.min(1, (FALL - e.fall) / .85) : 0; a.g.rotation.z = over * over * 1.5; a.g.position.y = over * over * (a.beast ? .16 : .1) * a.g.scale.x - (e.fall > 0 && e.fall < .5 ? (.5 - e.fall) * 1.2 : 0); { let act = e.moving ? 'walk' : e.act || 'idle', b = { swing: e.swing || 0, fall: e.fall > 0 }; if (e.flinch) { e.flinch = 0; a.flinch = 1; }
@@ -5365,12 +5373,12 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
       const near = Math.hypot(e.px - view.x, e.pz - view.z) < reach + 8; if (!near) { if (e.a) e.a.root.visible = false; continue; } if (!e.a || e.worn !== e.wear) { if (made++) continue; dress(e); }
       const a = e.a; a.root.visible = true; a.root.position.set(e.px, H(e.px, e.pz), e.pz); a.yaw = turn(a.yaw, e.yaw, Math.min(1, dt * 10)); a.root.rotation.y = a.yaw; pose(a, e.moving ? 'walk' : e.p.a, dt, { swing: e.swing, at: { ladle: 'range', pestle: 'lab' }[e.p.t] || 'forge' }, T); a.name.visible = Math.hypot(e.px - cam.position.x, e.pz - cam.position.z) > 4;
     }
-    for (const e of World.ents) if (e.o3 && e.type !== 'portal') e.o3.visible = (e.zone || 0) === here && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; else if (e.o3) { e.o3.visible = (e.zone || 0) === here && Math.hypot(e.x - view.x, e.z - view.z) < 60; } for (const e of World.ents) if (e.m3) { e.m3.visible = !e.dead && Math.abs(e.x - view.x) < 50 && Math.abs(e.z - view.z) < 50; if (e.m3.visible) { e.m3.rotation.y = T; e.m3.position.y = e.y + Math.sin(T * 2 + e.x) * .06; } }
+    for (const e of o3Ents) e.o3.visible = (e.zone || 0) === here && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; for (const e of m3Ents) { e.m3.visible = !e.dead && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; if (e.m3.visible) { e.m3.rotation.y = T; e.m3.position.y = e.y + Math.sin(T * 2 + e.x) * .06; } }
     for (const d in groups) { const g = groups[d], u = g.userData; const dx = u.x + off.x - cam.position.x, dz = u.z + off.z - cam.position.z, q = Math.hypot(dx, dz); g.visible = cave && !cave.sky ? q < 60 : q < 42 || (q < 96 && dx * Math.sin(view.yaw) + dz * Math.cos(view.yaw) > -28); } const inHeart = Math.hypot(cam.position.x, cam.position.z) < 5.5; for (const m of heart) m.visible = !inHeart;
-    for (const [g, x, z, r] of far) g.visible = Math.hypot(x + off.x - view.x, z + off.z - view.z) < r && !(g.isSprite && (off.y || Math.hypot(x - cam.position.x, z - cam.position.z) < 5.5));
-    for (const [g] of far) if (g.visible && g.userData.live) g.userData.live(calm ? 0 : T); for (const e of World.ents) if (e.o3 && e.o3.userData.tick && e.o3.visible) e.o3.userData.tick(T);
+    for (const [g, x, z, r] of far) g.visible = Math.hypot(x + off.x - view.x, z + off.z - view.z) < Math.min(r, FOGF[tier] + 18) && !(g.isSprite && (off.y || Math.hypot(x - cam.position.x, z - cam.position.z) < 5.5));
+    for (const [g] of far) if (g.visible && g.userData.live) g.userData.live(calm ? 0 : T); for (const e of tickEnts) if (e.o3.visible) e.o3.userData.tick(T);
     for (const [m, s, b] of spin) { m.rotation.y += dt * s; if (b) m.position.y = b + Math.sin(T * 1.2) * .18; }
-    for (const e of nodes) if (e.rip && Math.abs(e.x - view.x) < 40) e.rip.forEach((m, i) => { const q = (T * .5 + i * .5 + e.i * .13) % 1; m.scale.setScalar(.4 + q * 1.5); m.visible = e.down <= 0; });
+    for (const e of ripNodes) if (Math.abs(e.x - view.x) < 40 && Math.abs(e.z - view.z) < 40) e.rip.forEach((m, i) => { const q = (T * .5 + i * .5 + e.i * .13) % 1; m.scale.setScalar(.4 + q * 1.5); m.visible = e.down <= 0; });
     if (markT > 0) { markT -= dt; mark.visible = true; mark.scale.setScalar(.5 + markT); mark.material.opacity = Math.min(1, markT * 2); } else mark.visible = false;
     const t = P.target; sel.visible = !!t && !(t.dead > 0) && t.type !== 'door'; if (t) { const x = t.px ?? t.x, z = t.pz ?? t.z; sel.position.set(x, (t.kind === 'fish' ? t.wy : H(x, z)) + .08, z); sel.scale.setScalar(t.type === 'mob' ? t.m.scale : 1.2); }
     for (let i = 0; i < PN; i++) if (pv[i] && pv[i][3] > 0) { const v = pv[i]; v[3] -= dt; v[1] -= 7 * dt; pp[i * 3] += v[0] * dt; pp[i * 3 + 1] += v[1] * dt; pp[i * 3 + 2] += v[2] * dt; if (v[3] <= 0) pp[i * 3 + 1] = -99; } pg.attributes.position.needsUpdate = true;
@@ -6225,7 +6233,7 @@ const UI = (() => {
     },
     beasts: S => { const l = MOBS.filter(m => TIERS[m.t].d === dom).sort((a, b) => a.lv - b.lv), T = TIERS[TIER_OF[dom]]; return `<h2>Bestiary <em>${MOBS.filter(m => S.cnt['kill:' + m.id]).length}/${MOBS.length}</em></h2><p class="chips">${TIERS.map(T => `<button class="${T.d === dom ? 'on' : ''}" data-act="beasts:${T.d}">${T.name}</button>`).join('')}</p><p class="note">Creatures here drop coins, ${dom === 'N' ? 'shards of every domain' : T.name + ' Shards'}, supplies and sometimes ${METALS[METAL_AT[TIER_OF[dom]]].name} gear.</p>${l.map(m => { const n = S.cnt['kill:' + m.id] || 0; return being(m, n ? '' : 'off', `<small>Level ${m.lv}${m.manual ? ' · boss' : m.champ ? ' · champion' : ''} · ${n ? `beaten ${fmt(n)}x` : 'not beaten yet'}</small>${n ? `<small>${BEAST[m.id]}</small>` : ''}`); }).join('')}`; },
     map: S => `<h2>World map</h2>${bigMap()}<p class="btns">${btn('atlas', 'Unfold the map')}</p>${legend}`,
-    opts: S => `<h2>Options</h2><label><input type="checkbox" id="o-sound" data-opt="sound" ${S.opt.sound ? 'checked' : ''}> Sound effects</label><label>Music <input type="range" id="o-music" data-opt="music" min="0" max="100" step="5" value="${S.opt.music}" aria-label="Music volume"></label><label><input type="checkbox" id="o-gear" data-opt="autogear" ${S.opt.autogear ? 'checked' : ''}> Equip better gear right away</label><label>Graphics <select id="o-gfx" data-opt="gfx">${[['auto', 'Automatic'], ['high', 'High'], ['low', 'Low']].map(([k, n]) => `<option value="${k}" ${S.opt.gfx === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    opts: S => `<h2>Options</h2><label><input type="checkbox" id="o-sound" data-opt="sound" ${S.opt.sound ? 'checked' : ''}> Sound effects</label><label>Music <input type="range" id="o-music" data-opt="music" min="0" max="100" step="5" value="${S.opt.music}" aria-label="Music volume"></label><label><input type="checkbox" id="o-gear" data-opt="autogear" ${S.opt.autogear ? 'checked' : ''}> Equip better gear right away</label><label>Graphics <select id="o-gfx" data-opt="gfx">${[['auto', 'Automatic'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']].map(([k, n]) => `<option value="${k}" ${S.opt.gfx === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <h3>Saving</h3><p class="note">${(Net.server ? { ok: 'Saved online. Use “Play on another device” to play the same character on your phone and PC.', zoeken: 'Connecting…', fout: 'The server cannot be reached right now. Your progress is safe on this device.' } : 0)[Play.Cloud.state] || { ok: 'Saved to your account. You play the same character on your phone and PC.', zoeken: 'Connecting to your account…', geen: 'Saved in this app. To bring over a character from somewhere else, copy the save code there and load it here.', fout: 'Your account cannot be reached right now. Your progress is safe on this device.' }[Play.Cloud.state]}</p><p class="btns">${btn('export', 'Copy save code')}${btn('import', 'Load save code')}${btn('wipe', 'Start over', true, 'red')}</p>
       ${window.ShardsUpdate && ShardsUpdate.available ? `<h3>App</h3><p class="note">Shards Idle ${ShardsUpdate.versionName}</p><p class="btns">${btn('checkupdate', 'Check for updates')}</p>` : ''}
       ${Net.state === 'none' ? '' : `<h3>Together</h3><p class="btns">${btn('players', 'Players')}${btn('ge', 'Grand Exchange')}${Net.server ? btn('link', 'Play on another device') : ''}</p>`}<h3>Your character</h3><p class="btns">${btn('who', 'Name and looks')}</p><h3>Controls</h3><p class="btns">${btn('tutorial', 'Play the tutorial')}</p><p class="note">Tap to walk or to do something. Hold (PC: right-click) for more choices. Drag to turn the camera, pinch or scroll to zoom. On PC you can also walk with WASD.</p>`,
@@ -6452,7 +6460,7 @@ const UI = (() => {
   const mm = $('#mini'), mx = mm.getContext('2d'); let ut = 0, mt = 0;
   mm.onclick = e => { const b = mm.getBoundingClientRect(), s = 70 / b.width, dx = (e.clientX - b.left - b.width / 2) * s, dy = (e.clientY - b.top - b.height / 2) * s, a = Math.PI - Render.view.yaw, P = Play.P; Play.walk(...World.nearestFree(P.x + dx * Math.cos(a) - dy * Math.sin(a), P.z + dx * Math.sin(a) + dy * Math.cos(a))); };
   function mini(P) {
-    const w = mm.width, k = w / 70, a = Math.PI - Render.view.yaw; mx.setTransform(1, 0, 0, 1, 0, 0); mx.fillStyle = World.zoneAt(P.x, P.z) ? '#0c0a0c' : '#2a5f86'; mx.fillRect(0, 0, w, w); mx.translate(w / 2, w / 2); mx.rotate(-a); mx.scale(k, k); mx.translate(-P.x, -P.z); mx.imageSmoothingEnabled = false; mx.drawImage(Render.map, -World.HALF - .5, -World.HALF - .5);
+    const w = mm.width, k = w / 70, a = Math.PI - Render.view.yaw; mx.setTransform(1, 0, 0, 1, 0, 0); mx.fillStyle = World.zoneAt(P.x, P.z) ? '#0c0a0c' : '#2a5f86'; mx.fillRect(0, 0, w, w); mx.translate(w / 2, w / 2); mx.rotate(-a); mx.scale(k, k); mx.translate(-P.x, -P.z); mx.imageSmoothingEnabled = false; mx.drawImage(Render.map, P.x + World.HALF - 44, P.z + World.HALF - 44, 88, 88, P.x - 44, P.z - 44, 88, 88);
     for (const e of Render.players) { mx.beginPath(); mx.arc(e.px, e.pz, 1.5, 0, 7); mx.fillStyle = '#5fe0ff'; mx.fill(); mx.strokeStyle = '#0e1020'; mx.lineWidth = .35; mx.stroke(); }
     for (const e of World.ents) { const x = e.px ?? e.x, z = e.pz ?? e.z; if (Math.hypot(x - P.x, z - P.z) > 36 || e.dead > 0 || e.type === 'door' || e.type === 'till' || e.type === 'odd' || e.type === 'clue' && !e.m3 || e.type === 'lock' && Play.S.open.includes(e.id)) continue; const s = e.type === 'station' ? 2.6 : e.type === 'npc' ? 2 : e.type === 'mob' ? 1.7 : 1.1; mx.fillStyle = e.type === 'mob' ? e.m.manual ? '#ff5a3a' : '#ffe14a' : e.type === 'npc' ? e.mark ? '#ffd23a' : '#7fdc9a' : /chest|lever/.test(e.type) ? '#ffb52e' : e.type === 'portal' ? '#8ff0ff' : /^(cache|clue|soul|ride)$/.test(e.type) ? '#fff2b0' : e.type === 'node' ? { tree: '#1f5a2c', ore: '#3a3230', fish: '#e8fbff', herb: '#e88ab0', crop: '#ffd76a' }[e.kind] : e.st === 'bank' ? '#ffb52e' : e.st === 'way' ? '#8ff0ff' : '#fff'; if (e.type !== 'node') { mx.beginPath(); mx.arc(x, z, s / 2, 0, 7); mx.fill(); mx.strokeStyle = '#0e1020'; mx.lineWidth = .35; mx.stroke(); } else mx.fillRect(x - s / 2, z - s / 2, s, s); }
     if (P.path.length > 1) { mx.beginPath(); mx.moveTo(P.x, P.z); for (const q of P.path) mx.lineTo(q[0], q[1]); mx.lineJoin = 'round'; mx.strokeStyle = '#0e1020aa'; mx.lineWidth = 1.7; mx.stroke(); mx.setLineDash([2, 1.4]); mx.strokeStyle = '#ff6a4a'; mx.lineWidth = .9; mx.stroke(); mx.setLineDash([]); const [fx, fz] = P.path[P.path.length - 1]; if (Math.hypot(fx - P.x, fz - P.z) < 34) { mx.save(); mx.translate(fx, fz); mx.rotate(a); mx.fillStyle = '#ff4a34'; mx.strokeStyle = '#0e1020'; mx.lineWidth = .5; mx.beginPath(); mx.moveTo(0, 0); mx.lineTo(0, -5.4); mx.lineTo(4, -4); mx.lineTo(0, -2.6); mx.closePath(); mx.fill(); mx.stroke(); mx.restore(); } }
@@ -6463,7 +6471,7 @@ const UI = (() => {
     for (let i = fly.length - 1; i >= 0; i--) { const f = fly[i]; f.t += dt; const q = Render.project(f.x, f.y + f.t * .9, f.z); if (f.t > 1.1 || !q) { f.e.remove(); fly.splice(i, 1); } else { f.e.style.transform = `translate(${q[0]}px,${q[1]}px) translate(-50%,-50%)`; f.e.style.opacity = Math.min(1, (1.1 - f.t) * 3); } }
     $('#task .bar i').style.width = Math.min(100, P.prog * 100) + '%'; const e = P.mob, f = $('#foe'); if (e && e.dead <= 0 && e.fight > 0) { if (f.dataset.id !== e.m.id) { f.dataset.id = e.m.id; $('#foe .i').innerHTML = mobIcon(e.m); $('#foe b').textContent = e.m.name; $('#foe small').textContent = `Level ${e.m.lv} · fears ${WEAK_WORD[weakTo(e.m)]}`; } f.hidden = false; const q = Core.mobStats(e.m).hp; $('#foe .bar i').style.width = Math.max(0, e.hp / q * 100) + '%'; } else f.hidden = true;
     if (win && win[0] === 'who') picture(); spells(S, P); if (!S.made) { if (!win || win[0] !== 'who') { win = null; who(); } first = true; } else if (first) { first = false; if (win && win[0] === 'who') close(); }
-    Tutor.frame(S, P, dt); if ((mt += dt) > .06) { mt = 0; mini(P); } if ((ut += dt) > .3 && !down) { ut = 0; draw(); }
+    Tutor.frame(S, P, dt); if ((mt += dt) > .12) { mt = 0; mini(P); } if ((ut += dt) > (Render.touch ? .5 : .3) && !down) { ut = 0; draw(); }
   }
   // talking to the others: a line at the bottom of the screen, opened with the button or with Enter
   const cb = $('#chat'), ci = $('#chat input'); function chatBox(on) { if (on && Net.state !== 'on') return openWin('online'); if (on && !Play.S.name) return who(); cb.hidden = !on; if (on) { if (small()) tab = null; draw(); ci.focus(); } else { ci.value = ''; ci.blur(); } }
@@ -7512,17 +7520,22 @@ window.ShardsUpdate = ShardsUpdate;
   const lazy = (src, done) => { const el = document.createElement('script'); el.src = src; el.onload = done; el.onerror = done; document.body.append(el); };
   const later = f => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 350));
   const go = () => {
-    try {
-      Play.start();
-      // Instant: no artificial wait, no font wait. The load screen goes as
-      // soon as the first frames are on screen; skins and music (30 MB
-      // together) stream in afterwards without blocking play.
-      requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('gone'); setTimeout(() => l.remove(), 700); }));
-      later(() => lazy('part2.js', () => { try { Render.reskin(); } catch (e) { } later(() => lazy('part3.js', () => { try { Music.start(); } catch (e) { } })); }));
-      // Quiet update check (Android sideload build only; no-op elsewhere).
-      setTimeout(() => { try { ShardsUpdate.check(false); } catch (e) { } }, 4000);
-    } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; }
+    // Skins (part2) load BEFORE the game starts, like before 0.21: parsing
+    // 8 MB and rebuilding every creature during play caused the lag.
+    // Music (part3, 22 MB) waits for the first tap and a quiet moment.
+    const lt = document.getElementById('lt'); if (lt) lt.textContent = 'Building the world…';
+    lazy('part2.js', () => {
+      try {
+        Play.start();
+        requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('gone'); setTimeout(() => l.remove(), 700); }));
+        let musicDone = false;
+        const loadMusic = () => { if (musicDone) return; musicDone = true; later(() => lazy('part3.js', () => { try { Music.start(); } catch (e) { } })); };
+        addEventListener('pointerdown', () => setTimeout(loadMusic, 6000), { once: true });
+        setTimeout(loadMusic, 45000);
+        setTimeout(() => { try { ShardsUpdate.check(false); } catch (e) { } }, 4000);
+      } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; }
+    });
   };
   if (typeof Play === 'undefined') document.getElementById('lt').textContent = 'The game could not load. Your browser needs WebGL (3D). Reload the page or try another browser.';
-  else go();
+  else requestAnimationFrame(() => requestAnimationFrame(go));
 }</script><script>window.appBack = () => { if (!Play.S.made) return false; const el = id => document.getElementById(id); if (!el('talk').hidden) { UI.hush(); return true; } if (UI.isOpen() || !el('menu').hidden) { UI.close(); return true; } if (innerWidth <= 760 && !el('panel').hidden) { document.querySelector('#tabs .on').click(); return true; } return false; };</script></body></html>
