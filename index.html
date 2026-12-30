@@ -2982,7 +2982,7 @@ const Shape = (() => {
   // Pattern numbers. The shader draws them as chunky pixels, so there are no texture files.
   const K = { plain: 0, bark: 1, plank: 2, thatch: 3, brick: 4, moss: 5, rock: 6, cloth: 7, metal: 8, ground: 9, fur: 10, water: 11, stripe: 12, leather: 13, skin: 14, feather: 15, crystal: 16, glow: 20 };
   const PATTERN = `
-varying vec3 vTx; uniform float uT;
+varying vec3 vTx; uniform float uT, uLite;
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
 float slab(vec2 u){ vec2 g = u / 1.7, c = floor(g), f = fract(g); float e = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)), pit = n2(floor(u * 9.) * .45 + 7.); return (h1(c) - .5) * .16 + (e < .035 ? -.42 : e < .06 ? .1 : 0.) + (pit > .84 ? -.16 : 0.) + (h1(floor(u * 12.)) - .5) * .07; }
@@ -3004,6 +3004,7 @@ float pattern(vec2 u, float k){
 }
 vec3 detail(vec3 c){
   float d = 1. / gl_FragCoord.w, fade = clamp(1.35 - d / 42., 0., 1.), k = vTx.z; vec2 u = vTx.xy;
+  if (uLite > .5) { if (k > 10.9 && k < 11.1) { float w = sin(u.x * 1.1 + uT * .8) * sin(u.y * 1.3 - uT * .6); return c * (1. + w * .1); } return c * (1. + (h1(floor(u * 9.)) - .5) * .16 * fade); }
   if (k > 8.9 && k < 9.96) { // ground: pave share sits in the fraction, so stone and earth meet in a crisp ragged edge
     float p = (k - 9.) / .9 + (n2(floor(u * 4.) * .6) - .5) * .5; if (p > .5) return c * (1. + slab(u) * fade);
     float s = h1(floor(u * 7.)), g = (n2(u * .55) - .5) * .22 + ((n2(floor(u * 7.) * .3) - .5) * .26 + (s - .5) * .13) * fade; return c * (1. + g);
@@ -3011,12 +3012,12 @@ vec3 detail(vec3 c){
   if (k > 10.9 && k < 11.1) { vec2 q = floor(u * 5.) / 5.; float w = sin(q.x * 1.1 + uT * .8 + sin(q.y * .9 + uT * .5) * 1.6) * sin(q.y * 1.3 - uT * .6 + sin(q.x * .7) * 1.4); return c * (1. + w * .12) + (w > .82 ? .16 * fade : 0.); }
   return c * (1. + pattern(u, k) * fade);
 }`;
-  const time = { value: 0 };
+  const time = { value: 0 }, lite = { value: 0 };
   // A little contrast and a warm light / cool shadow split, in place of a costly full-screen filter.
   const GRADE = 'vec3 gc = clamp(gl_FragColor.rgb, 0., 1.); gc = mix(gc, gc * gc * (3. - 2. * gc), .26); float gl = dot(gc, vec3(.3, .59, .11)); gc = mix(vec3(gl), gc, .88); gc += mix(vec3(-.012, .0, .03), vec3(.035, .014, -.03), smoothstep(.15, .75, gl)); gl_FragColor.rgb = gc;\n#include <fog_fragment>';
   function patch(m) {
     m.onBeforeCompile = s => {
-      s.uniforms.uT = time; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tx; varying vec3 vTx;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTx = tx;');
+      s.uniforms.uT = time; s.uniforms.uLite = lite; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tx; varying vec3 vTx;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTx = tx;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + PATTERN).replace('#include <color_fragment>', '#include <color_fragment>\nif (vTx.z > 19.) { totalEmissiveRadiance = diffuseColor.rgb; diffuseColor.rgb = vec3(0.); } else if (vTx.z > 15.5) { diffuseColor.rgb *= .82 + h1(vec2(floor(vTx.x * 3.), floor(vTx.y * .9))) * .3; totalEmissiveRadiance = diffuseColor.rgb * .5; diffuseColor.rgb *= .62; } else diffuseColor.rgb = detail(diffuseColor.rgb);').replace('#include <fog_fragment>', GRADE);
     }; m.customProgramCacheKey = () => 'shape'; return m;
   }
@@ -3117,7 +3118,7 @@ vec3 detail(vec3 c){
     const p = [], n = [], c = [], u = [], ix = []; l.forEach((q, i) => { if (q.q) M.compose(v.set(...q.p), q.q, new THREE.Vector3(1, 1, 1)); else { E.order = 'YXZ'; place(q.p, 1, q.r); E.order = 'XYZ'; } const s = CELL[q.cell] / 8, y0 = q.foot ? 0 : -q.h / 2, nn = new THREE.Vector3(...(q.n || [0, 1, 0])).normalize(); [[-1, 0], [1, 0], [1, 1], [-1, 1]].forEach(([x, y]) => { v.set(x * q.w / 2, y0 + y * q.h, q.bend && y ? q.bend : 0).applyMatrix4(M); p.push(v.x, v.y, v.z); n.push(nn.x, nn.y, nn.z); col.set(y ? q.top || q.c : q.c); c.push(col.r, col.g, col.b); u.push(s + (x > 0 ? .1235 : .0015), y ? .985 : .015); }); ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3); });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.setIndex(ix); g.computeBoundingSphere(); return g;
   }
-  return { K, L, T, S, merge, cards, hash, time, MAT, WATER, HOUSE, HOUSE_DEPTH, cut, LEAF, GRASS, DEPTH, patch, GRADE };
+  return { K, L, T, S, merge, cards, hash, time, lite, MAT, WATER, HOUSE, HOUSE_DEPTH, cut, LEAF, GRASS, DEPTH, patch, GRADE };
 })();
 </script><script>// How people move. Every pose is written as targets: where the tool is, how the body leans, where the feet stand.
 // Arms and legs are then bent so that hands really hold the tool and feet stay on the ground.
@@ -5036,17 +5037,17 @@ const Render = (() => {
   };
   const open3 = new THREE.Group(), off = open3.position; scene.add(open3);   // what stands still in the open world. Upstairs in the castle it is moved under your feet: off says how far
   const land = new THREE.Group(); open3.add(land);   // everything above the ground; hidden while you are in a cave
-  const C = h => new THREE.Color(h), sky = C(LOOK.N[2]); scene.background = sky; scene.fog = new THREE.Fog(sky, touch ? 26 : 34, touch ? 78 : 104);
+  const C = h => new THREE.Color(h), sky = C(LOOK.N[2]); scene.background = sky; scene.fog = new THREE.Fog(sky, touch ? 20 : 34, touch ? 52 : 104);
   const hemi = new THREE.HemisphereLight('#cfe0f2', '#86704f', .64), sun = new THREE.DirectionalLight('#ffe9bd', .78); scene.add(hemi, sun, sun.target); sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -.002;
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
   // Quality tiers: 0 low, 1 medium, 2 high. 'auto' starts at medium on
   // touch (high on desktop) and steps down/up with the measured frame
   // time, so a phone that struggles gets a lighter scene by itself.
-  let qMode = 'auto', tier = touch ? 1 : 2, high = false, qCool = 0, qAcc = 0, qN = 0;
-  const PR = [1, 1.25, 2], FOGF = touch ? [54, 66, 78] : [72, 88, 104], REACH = [30, 36, 50];
-  function applyTier() { high = tier === 2; const sh = R.shadowMap.enabled; R.shadowMap.enabled = high; sun.castShadow = high; R.setPixelRatio(Math.min(devicePixelRatio || 1, PR[tier])); if (sh !== high) scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); size(); }
-  function quality(q) { qMode = q; tier = q === 'high' ? 2 : q === 'medium' ? 1 : q === 'low' ? 0 : touch ? 1 : 2; qCool = 240; qAcc = 0; qN = 0; applyTier(); }
-  function adapt(dt) { if (qMode !== 'auto') return; if (qCool > 0) { qCool--; return; } qAcc += dt; if (++qN < 90) return; const avg = qAcc / qN; qAcc = 0; qN = 0; const max = touch ? 1 : 2; if (avg > .024 && tier > 0) { tier--; qCool = 360; applyTier(); } else if (avg < .0135 && tier < max) { tier++; qCool = 600; applyTier(); } }
+  let qMode = 'auto', tier = touch ? 0 : 2, high = false, qCool = 0, qAcc = 0, qN = 0;
+  const PR = touch ? [.75, 1, 1.25] : [1, 1.25, 2], FOGF = touch ? [40, 52, 66] : [72, 88, 104], REACH = touch ? [22, 28, 36] : [30, 36, 50];
+  function applyTier() { high = tier === 2; const sh = R.shadowMap.enabled; R.shadowMap.enabled = high && !touch; sun.castShadow = high && !touch; Shape.lite.value = tier < 2 ? 1 : 0; scene.fog.far = FOGF[tier]; cam.far = FOGF[tier] + 45; cam.updateProjectionMatrix(); R.setPixelRatio(Math.min(devicePixelRatio || 1, PR[tier])); if (sh !== R.shadowMap.enabled) scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); size(); }
+  function quality(q) { qMode = q; tier = q === 'high' ? 2 : q === 'medium' ? 1 : q === 'low' ? 0 : touch ? 0 : 2; qCool = 180; qAcc = 0; qN = 0; applyTier(); }
+  function adapt(dt) { if (qMode !== 'auto') return; if (qCool > 0) { qCool--; return; } qAcc += dt; if (++qN < 60) return; const avg = qAcc / qN; qAcc = 0; qN = 0; const max = touch ? 2 : 2; if (avg > .02 && tier > 0) { tier--; qCool = 300; applyTier(); } else if (avg < .011 && tier < max) { tier++; qCool = 900; applyTier(); } }
   function size() { const w = cv.clientWidth || innerWidth, h = cv.clientHeight || innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 58 : 46; cam.updateProjectionMatrix(); }
   addEventListener('resize', size);
 
@@ -5073,7 +5074,7 @@ const Render = (() => {
       pos.push(x, y, z); nor.push(nx / l, 2 / l, nz / l); col.push(c1.r, c1.g, c1.b); tx.push(x, z, 9 + s * .9); if (y >= 0) { const w = P.find(p => Math.hypot(x - p.x, z - p.z) < World.edgeOf(p, x, z) + .4); mg.fillStyle = w ? PC[w.d] || '#3f93c4' : World.riverDist(x, z) < .2 ? '#3f93c4' : '#' + c1.getHexString(); mg.fillRect(i, j, 1, 1); }
       if (j < cz + CH && i < cx + CH) { const k = (j - cz) * (CH + 1) + i - cx, q = k + CH + 1; World.hash(i, j) > .5 ? ix.push(k, q, k + 1, k + 1, q, q + 1) : ix.push(k, q, q + 1, k, q + 1, k + 1); }
     }
-    const g = new THREE.BufferGeometry(); for (const [n, l] of [['position', pos], ['normal', nor], ['color', col], ['tx', tx]]) g.setAttribute(n, new THREE.Float32BufferAttribute(l, 3)); g.setIndex(ix); const m = new THREE.Mesh(g, Models.MAT); m.receiveShadow = true; m.matrixAutoUpdate = false; land.add(m); made.push({ x: mx, z: mz, r: 175, off() { land.remove(m); g.dispose(); landQ.push([cx, cz, mx, mz]); } });
+    const g = new THREE.BufferGeometry(); for (const [n, l] of [['position', pos], ['normal', nor], ['color', col], ['tx', tx]]) g.setAttribute(n, new THREE.Float32BufferAttribute(l, 3)); g.setIndex(ix); const m = new THREE.Mesh(g, Models.MAT); m.receiveShadow = true; m.matrixAutoUpdate = false; land.add(m); made.push({ x: mx, z: mz, r: touch ? 110 : 175, off() { land.remove(m); g.dispose(); landQ.push([cx, cz, mx, mz]); } });
   }
   function water(g, hex, k = 11) { const p = g.attributes.position, n = p.count, c = C(hex), col = [], tx = []; for (let i = 0; i < n; i++) { col.push(c.r, c.g, c.b); tx.push(p.getX(i), p.getZ(i), k); } g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('tx', new THREE.Float32BufferAttribute(tx, 3)); return new THREE.Mesh(g, Shape.WATER); }
   const sea = water(new THREE.PlaneGeometry(2800, 2800, 28, 28).rotateX(-Math.PI / 2), '#3a86a6'); sea.position.y = -.12; land.add(sea);
@@ -5136,9 +5137,9 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     (e.im || []).forEach(m => { const q = new THREE.Mesh(m.geometry, m.material); q.castShadow = true; if (m.customDepthMaterial) q.customDepthMaterial = m.customDepthMaterial; q.position.y = -.31; q.rotation.y = e.ry || 0; q.scale.setScalar(e.s); g.add(q); }); g.position.set(e.x, y, e.z); scene.add(g); falls.push({ e, g, y, ux, uz, ax: new THREE.Vector3(uz, 0, -ux), t: .12 });
   }
   // grass and tufts: crossed cards that sway in the wind, thick in patches and absent on roads; made per cell when you come near
-  const GR = { N: ['#5c7030', '#a9bb58'], G: ['#3f6a2c', '#86b04a'], I: ['#6f6a4a', '#aaa070'], T: ['#8a8c4c', '#cfc983'], F: ['#9fb4b4', '#f0f6f6'], S: ['#77703a', '#cdb95a'], E: ['#4a2e26', '#a8542e'], H: ['#40344f', '#8a68b0'], U: ['#a88436', '#f0cc68'], D: ['#9a8a4c', '#e0cc88'] }, many = touch ? 900 : 4000, tuft = {};
+  const GR = { N: ['#5c7030', '#a9bb58'], G: ['#3f6a2c', '#86b04a'], I: ['#6f6a4a', '#aaa070'], T: ['#8a8c4c', '#cfc983'], F: ['#9fb4b4', '#f0f6f6'], S: ['#77703a', '#cdb95a'], E: ['#4a2e26', '#a8542e'], H: ['#40344f', '#8a68b0'], U: ['#a88436', '#f0cc68'], D: ['#9a8a4c', '#e0cc88'] }, many = touch ? 320 : 4000, tuft = {};
   function grass([ci, cj, g]) {
-    const undo = (jobs.get(g) || []).map(f => f()); made.push({ x: (ci + .5) * CELL, z: (cj + .5) * CELL, r: 170, off() { undo.forEach(f => f()); for (const m of g.children.slice()) if (m.isInstancedMesh) { g.remove(m); m.dispose(); } grassQ.push([ci, cj, g]); } });
+    const undo = (jobs.get(g) || []).map(f => f()); made.push({ x: (ci + .5) * CELL, z: (cj + .5) * CELL, r: touch ? 110 : 170, off() { undo.forEach(f => f()); for (const m of g.children.slice()) if (m.isInstancedMesh) { g.remove(m); m.dispose(); } grassQ.push([ci, cj, g]); } });
     const by = {}; for (let i = 0; i < many; i++) { const k = ci * 731 + cj * 97, x = (ci + World.hash(i, k)) * CELL, z = (cj + World.hash(i, k + 13)) * CELL, X = Math.round(x), Z = Math.round(z); if (World.zoneAt(X, Z) || World.noise(x * .3 + 9, z * .3) < .42 || World.isBlocked(X, Z) || World.roomAt(X, Z) || World.onBridge(X, Z) || H(x, z) < .4) continue; const dry = World.sandAt(x, z) > -.05, d = dry ? 'D' : World.regionAt(X, Z); if (World.hash(i, k + 5) > (dry ? .12 : /[NG]/.test(d) ? 1 : /[EIF]/.test(d) ? .35 : .6) || World.roadDist(x, z) < 1.7 || World.paveAt(x, z) > 0 || nearPond(x, z, .6) || World.nests.some(c => Math.hypot(c.x - x, c.z - z) < 5.4)) continue; (by[d] = by[d] || []).push({ x, z, s: .6 + World.hash(i, 5) * .7, ry: i }); }
     for (const d in by) { const [lo, hi] = GR[d], card = (r, o) => ({ cell: 'grass', c: lo, top: hi, foot: 1, p: [o, 0, o * .5], w: .95, h: .62, r: [0, r, 0], n: [.1, 1, .1] }), l = by[d], m = new THREE.InstancedMesh(tuft[d] = tuft[d] || Shape.cards([card(0, 0), card(1.05, .05), card(2.1, -.05)]), Shape.GRASS, l.length); m.frustumCulled = false; l.forEach((e, i) => place(m, i, e)); g.add(m); }
   }
@@ -5157,13 +5158,13 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
   for (const l of World.landmarks) { const g = new THREE.Group(), lv = Models.landLeaves(l.d); g.position.set(l.x, H(l.x, l.z) - .4, l.z); g.rotation.y = -l.a; g.add(Models.mesh(Models.LAND[l.d]())); if (lv) { const m = new THREE.Mesh(lv, Shape.LEAF); m.castShadow = true; m.customDepthMaterial = Shape.DEPTH; g.add(m); } open3.add(g); far.push([g, l.x, l.z, 105]); }
   // towns: one mesh each, plus the lit windows that show after sunset
   const lit = []; let townQ = [...World.towns, ...World.cities.flatMap(c => (c.parts || []).map(p => ({ ...c, ...p, part: 1, parts: 0 })))];
-  function raise(c) { const [a, b] = Town.build(c), g = new THREE.Group(), m = new THREE.Mesh(a, Shape.HOUSE), w = new THREE.Mesh(b, Shape.HOUSE); m.customDepthMaterial = Shape.HOUSE_DEPTH; m.castShadow = m.receiveShadow = true; w.visible = false; g.add(m, w); const all = [g]; open3.add(g); lit.push(w); far.push([g, c.x, c.z, c.part ? 130 : 105]); made.push({ x: c.x, z: c.z, r: 230, off() { all.forEach((o, i) => drop(o, !i)); forget(far, f => all.includes(f[0])); forget(lit, o => o === w); townQ.push(c); } }); if (c.part) return; const name = (x, z, y, r, t, col, k) => { const s = sized(stamp(t, col), k); s.position.set(x, H(x, z) + y, z); open3.add(s); all.push(s); far.push([s, x, z, r]); }, col = TIERS[TIER_OF[c.d]].col;
+  function raise(c) { const [a, b] = Town.build(c), g = new THREE.Group(), m = new THREE.Mesh(a, Shape.HOUSE), w = new THREE.Mesh(b, Shape.HOUSE); m.customDepthMaterial = Shape.HOUSE_DEPTH; m.castShadow = m.receiveShadow = true; w.visible = false; g.add(m, w); const all = [g]; open3.add(g); lit.push(w); far.push([g, c.x, c.z, c.part ? 130 : 105]); made.push({ x: c.x, z: c.z, r: touch ? 150 : 230, off() { all.forEach((o, i) => drop(o, !i)); forget(far, f => all.includes(f[0])); forget(lit, o => o === w); townQ.push(c); } }); if (c.part) return; const name = (x, z, y, r, t, col, k) => { const s = sized(stamp(t, col), k); s.position.set(x, H(x, z) + y, z); open3.add(s); all.push(s); far.push([s, x, z, r]); }, col = TIERS[TIER_OF[c.d]].col;
     if (c.v) name(...World.loc(c, 180, c.m ? 19 : 12), c.m ? 5.4 : 4.6, 46, c.name, col, 1.2); else if (c.d !== 'N') for (const q of [0, 180]) name(...World.loc(c, q, World.wallR(c, q)), 6.6, 50, c.name, col, 1.4);
     for (const h of c.houses) if (h.shop || h.kind === 0) name(h.x + Math.sin(h.ry) * (h.l / 2 + .6), h.z + Math.cos(h.ry) * (h.l / 2 + .6), h.shop ? 4.1 : 5, 24, h.shop ? SHOPS[h.shop].name : 'Inn', '#ffe9b0', .8); }
   let siteQ = World.marks.slice();
   let keep = null, denOn = false, oddOn = false;
   function raiseSite(c) { if (c.keep) { keep = Keep.build(c); keep.lid.visible = !denOn; keep.den.visible = denOn; open3.add(keep.g); lit.push(keep.lit); far.push([keep.g, c.x, c.z, 108]); const [x, z] = c.keep.tile(0, 24), s = sized(stamp(c.name, '#ffe9b0'), 1.2); s.position.set(x, H(x, z) + 4.8, z); open3.add(s); far.push([s, x, z, 50]); const b = sized(stamp(STATIONS.bank.name)); b.position.set(0, 2.75, -5.4); keep.floors[1].add(b); return; } const g = Site.build(c); g.position.set(c.x, H(c.x, c.z), c.z); g.rotation.y = -c.a; open3.add(g); far.push([g, c.x, c.z, 105]); if (g.lit) lit.push(g.lit); if (g.spin) spin.push(...g.spin); const [x, z] = World.loc(c, 180, c.kind === 'pyramid' ? 11 : 7), s = sized(stamp(c.name, '#ffe9b0'), 1.2); s.position.set(x, H(x, z) + 4.8, z); open3.add(s); far.push([s, x, z, 50]);
-    made.push({ x: c.x, z: c.z, r: 230, off() { drop(g); drop(s, 0); forget(far, f => f[0] === g || f[0] === s); if (g.lit) forget(lit, o => o === g.lit); if (g.spin) forget(spin, o => g.spin.includes(o)); siteQ.push(c); } }); }
+    made.push({ x: c.x, z: c.z, r: touch ? 150 : 230, off() { drop(g); drop(s, 0); forget(far, f => f[0] === g || f[0] === s); if (g.lit) forget(lit, o => o === g.lit); if (g.spin) forget(spin, o => g.spin.includes(o)); siteQ.push(c); } }); }
   // what is near is made now, what is a little further one piece per frame
   // Budgeted building: nearest land first, then towns/sites, grass last.
   // The first frame shows the ground under the player at once and the rest
@@ -5176,10 +5177,10 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     const near = (l, X, Z, r) => { const q = []; for (const e of l) { const dx = X(e) - x, dz = Z(e) - z, d = dx * dx + dz * dz; if (d < r * r) q.push([d, e]); } q.sort((a, b) => a[0] - b[0]); return q; };
     const run = (l, X, Z, r, f) => { const q = near(l, X, Z, r); if (!q.length) return l; const done = new Set(); for (const [, e] of q) { if (built >= 1 && performance.now() > deadline) break; f(e); done.add(e); built++; } return done.size ? l.filter(e => !done.has(e)) : l; };
     if (frame.n % 40 < 4 || all) for (let i = made.length; i--;) { const o = made[i]; if (Math.max(Math.abs(o.x - x), Math.abs(o.z - z)) > o.r) { made.splice(i, 1); o.off(); } }
-    landQ = run(landQ, e => e[2], e => e[3], touch ? 88 : 124, raiseLand);
-    { const c = all ? null : townQ.filter(c => c.part && Math.hypot(c.x - x, c.z - z) < 150).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c || !Town.warm(c)) townQ = run(townQ, c => c.x, c => c.z, touch ? 96 : 112, raise); }
-    siteQ = run(siteQ, c => c.x, c => c.z, touch ? 104 : 125, raiseSite);
-    if (all || performance.now() < deadline) { const q = near(grassQ, e => (e[0] + .5) * CELL, e => (e[1] + .5) * CELL, touch ? 88 : 112); const done = new Set(); for (const [, e] of q) { if (built >= 1 && performance.now() > deadline) break; grass(e); done.add(e); built++; } if (done.size) grassQ = grassQ.filter(e => !done.has(e)); }
+    landQ = run(landQ, e => e[2], e => e[3], touch ? 64 : 124, raiseLand);
+    { const c = all ? null : townQ.filter(c => c.part && Math.hypot(c.x - x, c.z - z) < 150).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c || !Town.warm(c)) townQ = run(townQ, c => c.x, c => c.z, touch ? 72 : 112, raise); }
+    siteQ = run(siteQ, c => c.x, c => c.z, touch ? 80 : 125, raiseSite);
+    if (all || performance.now() < deadline) { const q = near(grassQ, e => (e[0] + .5) * CELL, e => (e[1] + .5) * CELL, touch ? 64 : 112); const done = new Set(); for (const [, e] of q) { if (built >= 1 && performance.now() > deadline) break; grass(e); done.add(e); built++; } if (done.size) grassQ = grassQ.filter(e => !done.has(e)); }
   }
   // Creature skins (part2.js) arrive after the first frame: drop the loose
   // placeholder bodies so they are rebuilt with their real skins, one per
@@ -5342,11 +5343,11 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     torches.forEach((o, i) => { const l = near[i]; o.intensity = l ? (f > 2 ? .9 * (1 - day) : .75 - day * .3) + Math.sin(T * 9 + i * 2) * .05 : 0; if (l) o.position.set(...l[1]); o.color.set('#ffb066'); });
   }
   const o3Ents = World.ents.filter(e => e.o3), m3Ents = World.ents.filter(e => e.m3), tickEnts = o3Ents.filter(e => e.o3.userData.tick), ripNodes = nodes.filter(e => e.rip);
-  function frame(P, dt, T) { adapt(dt);
+  let tickN = 0; function frame(P, dt, T) { adapt(dt); tickN++;
     const y = H(P.x, P.z), k = Math.min(1, dt * 9); view.x += (P.x - view.x) * k; view.z += (P.z - view.z) * k; view.y += (y - view.y) * k;
     // keep houses and town walls out of the view: come closer until nothing stands in between
     inside = World.roomAt(P.x, P.z); open(inside);
-    const town = World.towns.find(c => Math.hypot(c.x - view.x, c.z - view.z) < c.r + 26) || World.marks.find(c => c.keep && Math.hypot(c.x - view.x, c.z - view.z) < 46), lift = pitchFor(town), cp = Math.cos(lift), sy = Math.sin(view.yaw), cw = Math.cos(view.yaw), up = Math.sin(lift); let D = view.dist;
+    const town = (tickN % 15 === 0 || frame.town === undefined) ? (frame.town = World.towns.find(c => Math.hypot(c.x - view.x, c.z - view.z) < c.r + 26) || World.marks.find(c => c.keep && Math.hypot(c.x - view.x, c.z - view.z) < 46) || null) : frame.town, lift = pitchFor(town), cp = Math.cos(lift), sy = Math.sin(view.yaw), cw = Math.cos(view.yaw), up = Math.sin(lift); let D = view.dist;
     D = roomFor(lift, town);
     camD += (D - camD) * Math.min(1, dt * (D < camD || view.quick > 0 ? 14 : 3)); view.quick = Math.max(0, (view.quick || 0) - dt);
     const cx = view.x - sy * cp * camD, cz = view.z - cw * cp * camD, cy = Math.max(view.y + 1.2 + up * camD, H(cx, cz) + .8); view.shake = Math.max(0, (view.shake || 0) - dt * 4.5); const sh = view.shake * view.shake * .07; cam.position.set(cx, cy, cz); cam.lookAt(view.x + Math.sin(T * 71) * sh, view.y + 1.2 + Math.sin(T * 93) * sh, view.z + Math.cos(T * 67) * sh);
@@ -5355,33 +5356,34 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     // day and night: full light from 8 to 17, dark from 21 to 5
     const hr = view.face ? 12 : hourOf(Date.now()), day = Math.max(0, Math.min(1, hr < 12 ? (hr - 4.5) / 3 : (21 - hr) / 3.5)), dusk = Math.max(0, 1 - Math.abs(day - .45) * 2.4), L = LOOK[World.sandAt(P.x, P.z) > 0 ? 'D' : P.region]; night.value = 1 - day;
     lk.sky.set(L[2]).multiplyScalar(.2 + day * .8); lk.sky.lerp(lk.warm, dusk * .35); lk.sky.b += (1 - day) * .1; lk.sun.set(L[3]).lerp(lk.moon, (1 - day) * .8).lerp(lk.warm, dusk * .5); const kk = frame.on ? Math.min(1, dt * 1.5) : 1; frame.on = 1;
-    if ((!cave || cave.sky) && torches[0].intensity) { torches.forEach(l => { l.intensity = 0; }); scene.background = sky; scene.fog.near = touch ? 26 : 34; scene.fog.far = FOGF[tier]; } sky.lerp(lk.sky, kk); scene.fog.color.copy(sky); sun.color.lerp(lk.sun, kk); sun.intensity = .42 + day * .36; hemi.intensity = .5 + day * .14; lantern.intensity = Math.max(inside ? .4 : 0, (1 - day) * .75); lantern.position.set(P.x, y + 2.6, P.z); hemi.color.set('#cfe0f2').lerp(lk.moon, (1 - day) * .5); for (const w of lit) w.visible = day < .55;
+    if ((!cave || cave.sky) && torches[0].intensity) { torches.forEach(l => { l.intensity = 0; }); scene.background = sky; scene.fog.near = touch ? 20 : 34; scene.fog.far = FOGF[tier]; } sky.lerp(lk.sky, kk); scene.fog.color.copy(sky); sun.color.lerp(lk.sun, kk); sun.intensity = .42 + day * .36; hemi.intensity = .5 + day * .14; lantern.intensity = Math.max(inside ? .4 : 0, (1 - day) * .75); lantern.position.set(P.x, y + 2.6, P.z); hemi.color.set('#cfe0f2').lerp(lk.moon, (1 - day) * .5); for (const w of lit) w.visible = day < .55;
     sun.position.set(view.x + 14, view.y + 26, view.z + 10); sun.target.position.set(view.x, view.y, view.z); { const far = frame.x !== undefined && Math.hypot(P.x - frame.x, P.z - frame.z) > 40; if (far || !touch || T - (frame.lr || 0) > .05) { frame.lr = T; raiseNear(P.x - off.x, P.z - off.z, far); } frame.x = P.x; frame.z = P.z; } const zk = World.zoneAt(P.x, P.z); if (zk !== (cave ? cave.k : 0)) enter(zk); if (cave && !cave.sky) underground(P, y, T); if (keep) indoors(P, T, day);
     // the feet go to the right distance from the work, within a step of where the player is
     const st = P.stand, want = st && P.act !== 'walk' ? [st[0] - P.x, st[1] - P.z] : [0, 0], q0 = Math.min(1, dt * 7), wl = Math.hypot(...want), cap = wl > 1.4 ? 1.4 / wl : 1; pl.off = pl.off || [0, 0]; pl.off = pl.off.map((v, i) => v + (want[i] * cap - v) * q0);
     const X = P.x + pl.off[0], Z = P.z + pl.off[1]; if (P.flinch) { P.flinch = 0; pl.flinch = 1; } pl.root.position.set(X, H(X, Z), Z); pl.yaw = turn(pl.yaw, P.yaw, Math.min(1, dt * 12)); pl.root.rotation.y = pl.yaw; const B = P.beat || {}; pose(pl, P.act, dt, { ...B, swing: B.pre == null ? P.swing : 0, water: floatAt(pl, X, Z, B.fish) }, T); stepNodes(dt);
     let made = 0; const reach = REACH[tier], here = cave ? cave.k : 0;   // the zones lie at sea: nobody may see into them from the shore
     for (const e of movers) {
+      if (Math.abs(e.px - view.x) > reach || Math.abs(e.pz - view.z) > reach) { if (e.a && e.a.root.visible) e.a.root.visible = false; continue; }
       const q = Math.hypot(e.px - view.x, e.pz - view.z), near = q < reach && !(e.dead > 0 && !(e.fall > 0)) && !(view.face && q < 7) && World.zoneAt(e.px, e.pz) === here; if (!near) { if (e.a) e.a.root.visible = false; continue; } if (!e.a) { if (made++) continue; e.a = body(e); }
       const a = e.a; a.root.visible = true; a.root.position.set(e.px, H(e.px, e.pz), e.pz); a.yaw = turn(a.yaw, e.yaw || 0, Math.min(1, dt * 8)); a.root.rotation.y = a.yaw; const over = e.fall > 0 ? Math.min(1, (FALL - e.fall) / .85) : 0; a.g.rotation.z = over * over * 1.5; a.g.position.y = over * over * (a.beast ? .16 : .1) * a.g.scale.x - (e.fall > 0 && e.fall < .5 ? (.5 - e.fall) * 1.2 : 0); { let act = e.moving ? 'walk' : e.act || 'idle', b = { swing: e.swing || 0, fall: e.fall > 0 }; if (e.flinch) { e.flinch = 0; a.flinch = 1; }
-        if (e.type === 'npc') { const w = e.moving || !e.act ? null : { forge: 'hammer', range: 'ladle', lab: 'pestle', pond: 'rod', wood: 'axe' }[e.place]; Anim.wield(a, w, w ? 1 : 0, null, true); b.at = e.place; { const x = P.x - e.px, z = P.z - e.pz, d = Math.hypot(x, z); let r = Math.atan2(x, z) - a.yaw; r -= Math.round(r / 6.2832) * 6.2832; b.npc = { talk: !!e.talk, look: d < 5 && Math.abs(r) < 1.5 ? Math.max(-.9, Math.min(.9, r)) : null }; if (!e.talk && !e.moving && !e.act && d >= 5) { const o = e.pal && (T < e.pal.until) ? e.pal.o : (e.pal = { until: T + 3 + Math.random() * 2, o: World.npcs.find(o => o !== e && !o.moving && !o.act && !(o.dead > 0) && Math.hypot(o.px - e.px, o.pz - e.pz) < 3.2) }).o; if (o) { let r = Math.atan2(o.px - e.px, o.pz - e.pz) - a.yaw; r -= Math.round(r / 6.2832) * 6.2832; b.npc = { talk: Math.sin(T * .35 + (e.px + o.px) * 3) * (e.px < o.px ? 1 : -1) > 0, look: Math.max(-1, Math.min(1, r)) }; } } } if (act === 'chop') act = 'split'; if (act === 'fish') { const t = (T + a.seed) % 14; b.el = t; b.left = 14 - t; const o = World.ponds.find(o => Math.hypot(o.x - e.px, o.z - e.pz) < 14); b.water = [0, o ? o.y + .06 - H(e.px, e.pz) : -.3, 2.6]; } if (act === 'craft' && e.place === 'range') { const d = Math.hypot(e.spot.fx - e.px, e.spot.fz - e.pz) || 1, k = 1 - .85 / d; a.root.position.x += (e.spot.fx - e.px) * k; a.root.position.z += (e.spot.fz - e.pz) * k; } }
+        if (e.type === 'npc') { const w = e.moving || !e.act ? null : { forge: 'hammer', range: 'ladle', lab: 'pestle', pond: 'rod', wood: 'axe' }[e.place]; Anim.wield(a, w, w ? 1 : 0, null, true); b.at = e.place; { const x = P.x - e.px, z = P.z - e.pz, d = Math.hypot(x, z); let r = Math.atan2(x, z) - a.yaw; r -= Math.round(r / 6.2832) * 6.2832; b.npc = { talk: !!e.talk, look: d < 5 && Math.abs(r) < 1.5 ? Math.max(-.9, Math.min(.9, r)) : null }; if (!e.talk && !e.moving && !e.act && d >= 5 && q < 13) { const o = e.pal && (T < e.pal.until) ? e.pal.o : (e.pal = { until: T + 3 + Math.random() * 2, o: World.npcs.find(o => o !== e && !o.moving && !o.act && !(o.dead > 0) && Math.hypot(o.px - e.px, o.pz - e.pz) < 3.2) }).o; if (o) { let r = Math.atan2(o.px - e.px, o.pz - e.pz) - a.yaw; r -= Math.round(r / 6.2832) * 6.2832; b.npc = { talk: Math.sin(T * .35 + (e.px + o.px) * 3) * (e.px < o.px ? 1 : -1) > 0, look: Math.max(-1, Math.min(1, r)) }; } } } if (act === 'chop') act = 'split'; if (act === 'fish') { const t = (T + a.seed) % 14; b.el = t; b.left = 14 - t; const o = World.ponds.find(o => Math.hypot(o.x - e.px, o.z - e.pz) < 14); b.water = [0, o ? o.y + .06 - H(e.px, e.pz) : -.3, 2.6]; } if (act === 'craft' && e.place === 'range') { const d = Math.hypot(e.spot.fx - e.px, e.spot.fz - e.pz) || 1, k = 1 - .85 / d; a.root.position.x += (e.spot.fx - e.px) * k; a.root.position.z += (e.spot.fz - e.pz) * k; } }
         else if (e.fight > 0 && !e.moving && !(e.swing > 0 && e.m.manual)) { act = 'fight'; const n = (e.at || 0); b = Math.hypot(e.px - P.x, e.pz - P.z) < strikeFrom(e.m) ? { pre: 2.8 - n, post: e.struck ? n : 9, swing: e.swing } : { pre: 9, post: 9, swing: 0 }; }
         const low = e.act === 'sleep' && !e.moving ? 2 : e.act === 'sit' && !e.moving ? 1 : 0; if (low || a.low) { a.low = low; a.g.rotation.x = low === 2 ? -1.52 : 0; a.root.children[0].visible = !low; if (low === 1) a.root.position.y -= .36 * a.g.scale.y; if (low === 2) { a.root.position.y = H(e.px, e.pz) + .62; a.g.rotation.z = 0; } }
-        pose(a, act, dt, b, T); } if (a.name) { a.name.visible = q < 11 && Math.hypot(e.px - cam.position.x, e.pz - cam.position.z) > 5; a.new.visible = e.mark === '!'; a.done.visible = e.mark === '?'; }
+        if (q < 15 || (tickN + (e.i || 0)) % 2 === 0) pose(a, act, dt * (q < 15 ? 1 : 2), b, T); } if (a.name) { a.name.visible = q < 11 && Math.hypot(e.px - cam.position.x, e.pz - cam.position.z) > 5; a.new.visible = e.mark === '!'; a.done.visible = e.mark === '?'; }
     }
     for (const e of players) {
       const near = Math.hypot(e.px - view.x, e.pz - view.z) < reach + 8; if (!near) { if (e.a) e.a.root.visible = false; continue; } if (!e.a || e.worn !== e.wear) { if (made++) continue; dress(e); }
       const a = e.a; a.root.visible = true; a.root.position.set(e.px, H(e.px, e.pz), e.pz); a.yaw = turn(a.yaw, e.yaw, Math.min(1, dt * 10)); a.root.rotation.y = a.yaw; pose(a, e.moving ? 'walk' : e.p.a, dt, { swing: e.swing, at: { ladle: 'range', pestle: 'lab' }[e.p.t] || 'forge' }, T); a.name.visible = Math.hypot(e.px - cam.position.x, e.pz - cam.position.z) > 4;
     }
-    for (const e of o3Ents) e.o3.visible = (e.zone || 0) === here && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; for (const e of m3Ents) { e.m3.visible = !e.dead && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; if (e.m3.visible) { e.m3.rotation.y = T; e.m3.position.y = e.y + Math.sin(T * 2 + e.x) * .06; } }
-    for (const d in groups) { const g = groups[d], u = g.userData; const dx = u.x + off.x - cam.position.x, dz = u.z + off.z - cam.position.z, q = Math.hypot(dx, dz); g.visible = cave && !cave.sky ? q < 60 : q < 42 || (q < 96 && dx * Math.sin(view.yaw) + dz * Math.cos(view.yaw) > -28); } const inHeart = Math.hypot(cam.position.x, cam.position.z) < 5.5; for (const m of heart) m.visible = !inHeart;
-    for (const [g, x, z, r] of far) g.visible = Math.hypot(x + off.x - view.x, z + off.z - view.z) < Math.min(r, FOGF[tier] + 18) && !(g.isSprite && (off.y || Math.hypot(x - cam.position.x, z - cam.position.z) < 5.5));
+    if (tickN % 3 === 0) for (const e of o3Ents) e.o3.visible = (e.zone || 0) === here && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; for (const e of m3Ents) { if (tickN % 3) { if (e.m3.visible) { e.m3.rotation.y = T; e.m3.position.y = e.y + Math.sin(T * 2 + e.x) * .06; } continue; } e.m3.visible = !e.dead && Math.abs(e.x - view.x) < 44 && Math.abs(e.z - view.z) < 44; if (e.m3.visible) { e.m3.rotation.y = T; e.m3.position.y = e.y + Math.sin(T * 2 + e.x) * .06; } }
+    if (tickN % 4 === 0) for (const d in groups) { const g = groups[d], u = g.userData; const dx = u.x + off.x - cam.position.x, dz = u.z + off.z - cam.position.z, q = Math.hypot(dx, dz); g.visible = cave && !cave.sky ? q < 48 : q < (touch ? 34 : 42) || (q < (touch ? 72 : 96) && dx * Math.sin(view.yaw) + dz * Math.cos(view.yaw) > -28); } const inHeart = Math.hypot(cam.position.x, cam.position.z) < 5.5; for (const m of heart) m.visible = !inHeart;
+    if (tickN % 4 === 0) for (const [g, x, z, r] of far) g.visible = Math.hypot(x + off.x - view.x, z + off.z - view.z) < Math.min(r, FOGF[tier] + 10) && !(g.isSprite && (off.y || Math.hypot(x - cam.position.x, z - cam.position.z) < 5.5));
     for (const [g] of far) if (g.visible && g.userData.live) g.userData.live(calm ? 0 : T); for (const e of tickEnts) if (e.o3.visible) e.o3.userData.tick(T);
     for (const [m, s, b] of spin) { m.rotation.y += dt * s; if (b) m.position.y = b + Math.sin(T * 1.2) * .18; }
-    for (const e of ripNodes) if (Math.abs(e.x - view.x) < 40 && Math.abs(e.z - view.z) < 40) e.rip.forEach((m, i) => { const q = (T * .5 + i * .5 + e.i * .13) % 1; m.scale.setScalar(.4 + q * 1.5); m.visible = e.down <= 0; });
+    if (tickN % 2 === 0) for (const e of ripNodes) if (Math.abs(e.x - view.x) < 40 && Math.abs(e.z - view.z) < 40) e.rip.forEach((m, i) => { const q = (T * .5 + i * .5 + e.i * .13) % 1; m.scale.setScalar(.4 + q * 1.5); m.visible = e.down <= 0; });
     if (markT > 0) { markT -= dt; mark.visible = true; mark.scale.setScalar(.5 + markT); mark.material.opacity = Math.min(1, markT * 2); } else mark.visible = false;
     const t = P.target; sel.visible = !!t && !(t.dead > 0) && t.type !== 'door'; if (t) { const x = t.px ?? t.x, z = t.pz ?? t.z; sel.position.set(x, (t.kind === 'fish' ? t.wy : H(x, z)) + .08, z); sel.scale.setScalar(t.type === 'mob' ? t.m.scale : 1.2); }
-    for (let i = 0; i < PN; i++) if (pv[i] && pv[i][3] > 0) { const v = pv[i]; v[3] -= dt; v[1] -= 7 * dt; pp[i * 3] += v[0] * dt; pp[i * 3 + 1] += v[1] * dt; pp[i * 3 + 2] += v[2] * dt; if (v[3] <= 0) pp[i * 3 + 1] = -99; } pg.attributes.position.needsUpdate = true;
+    for (let i = 0; i < PN; i++) if (pv[i] && pv[i][3] > 0) { const v = pv[i]; v[3] -= dt; v[1] -= 7 * dt; pp[i * 3] += v[0] * dt; pp[i * 3 + 1] += v[1] * dt; pp[i * 3 + 2] += v[2] * dt; if (v[3] <= 0) pp[i * 3 + 1] = -99; } if (pv.some(v => v && v[3] > 0)) pg.attributes.position.needsUpdate = true;
     R.render(scene, cam);
   }
   frame.n = 0;
@@ -6471,7 +6473,7 @@ const UI = (() => {
     for (let i = fly.length - 1; i >= 0; i--) { const f = fly[i]; f.t += dt; const q = Render.project(f.x, f.y + f.t * .9, f.z); if (f.t > 1.1 || !q) { f.e.remove(); fly.splice(i, 1); } else { f.e.style.transform = `translate(${q[0]}px,${q[1]}px) translate(-50%,-50%)`; f.e.style.opacity = Math.min(1, (1.1 - f.t) * 3); } }
     $('#task .bar i').style.width = Math.min(100, P.prog * 100) + '%'; const e = P.mob, f = $('#foe'); if (e && e.dead <= 0 && e.fight > 0) { if (f.dataset.id !== e.m.id) { f.dataset.id = e.m.id; $('#foe .i').innerHTML = mobIcon(e.m); $('#foe b').textContent = e.m.name; $('#foe small').textContent = `Level ${e.m.lv} · fears ${WEAK_WORD[weakTo(e.m)]}`; } f.hidden = false; const q = Core.mobStats(e.m).hp; $('#foe .bar i').style.width = Math.max(0, e.hp / q * 100) + '%'; } else f.hidden = true;
     if (win && win[0] === 'who') picture(); spells(S, P); if (!S.made) { if (!win || win[0] !== 'who') { win = null; who(); } first = true; } else if (first) { first = false; if (win && win[0] === 'who') close(); }
-    Tutor.frame(S, P, dt); if ((mt += dt) > .12) { mt = 0; mini(P); } if ((ut += dt) > (Render.touch ? .5 : .3) && !down) { ut = 0; draw(); }
+    Tutor.frame(S, P, dt); if ((mt += dt) > (Render.touch ? .25 : .12)) { mt = 0; mini(P); } if ((ut += dt) > (Render.touch ? .5 : .3) && !down) { ut = 0; draw(); }
   }
   // talking to the others: a line at the bottom of the screen, opened with the button or with Enter
   const cb = $('#chat'), ci = $('#chat input'); function chatBox(on) { if (on && Net.state !== 'on') return openWin('online'); if (on && !Play.S.name) return who(); cb.hidden = !on; if (on) { if (small()) tab = null; draw(); ci.focus(); } else { ci.value = ''; ci.blur(); } }
@@ -6698,8 +6700,10 @@ const Play = (() => {
     while (left > 0 && P.path.length) { const [x, z] = P.path[0], d = Math.hypot(x - P.x, z - P.z); if (d > .001) P.yaw = Math.atan2(x - P.x, z - P.z); if (d <= left) { P.x = x; P.z = z; P.path.shift(); left -= d; } else { P.x += (x - P.x) / d * left; P.z += (z - P.z) / d * left; left = 0; } }
     return had;
   }
+  let downScan = 0; const downSet = new Set();
   function stepMobs(dt) {
     for (const e of mobs) {
+      if (!(e.fight > 0) && (Math.abs(e.px - P.x) > 48 || Math.abs(e.pz - P.z) > 48)) { e._acc = (e._acc || 0) + dt; if (e._acc < .25) continue; const a = e._acc; e._acc = 0; if (e.fall > 0) e.fall -= a * 1.6; if (e.swing > 0) e.swing -= a * 2.6; e.moving = false; if (e.dead > 0 && (e.dead -= a) <= 0) { e.hp = Core.mobStats(e.m).hp; e.px = e.hx; e.pz = e.hz; e.fall = 0; } continue; }
       if (e.fall > 0) e.fall -= dt * 1.6; if (e.swing > 0) e.swing -= dt * 2.6; e.moving = false;
       if (e.dead > 0) { e.dead -= dt; if (e.dead <= 0) { e.hp = Core.mobStats(e.m).hp; e.px = e.hx; e.pz = e.hz; e.fall = 0; } continue; }
       if (e.fight > 0) {
@@ -6714,10 +6718,10 @@ const Play = (() => {
       if (Math.abs(e.px - P.x) > 45 || Math.abs(e.pz - P.z) > 45) continue; if (e.m.still) continue; if (e.m.manual) { e.yaw = Math.atan2(P.x - e.px, P.z - e.pz); continue; } roam(e, dt);
     }
     for (const e of mystics) if (!e.dead && Math.abs(e.px - P.x) < 50 && Math.abs(e.pz - P.z) < 50 && !(e.watch > 0)) roam(e, dt); else if (e.watch > 0) { e.watch -= dt; e.moving = false; }
-    for (const e of nodes) if (e.down > 0 && (e.down -= dt) <= 0) { e.down = 0; Render.nodeDown(e, false); }
+    downScan -= dt; if (downScan <= 0) { downScan = 1; for (const e of nodes) if (e.down > 0) downSet.add(e); } for (const e of downSet) { if (!(e.down > 0)) { downSet.delete(e); continue; } if ((e.down -= dt) <= 0) { e.down = 0; downSet.delete(e); Render.nodeDown(e, false); } }
     oreT += dt; for (const q of quarries.values()) if (q.wait.length && oreT - q.seen > 90) reopen(q, oreT);
   }
-  let regen = 0;
+  let regen = 0, wayT = 0;
   function tick(dt) {
     clock += dt; S.played += dt; P.act = 'idle'; P.prog = 0; P.was = P.now; P.now = null; P.beat = P.stand = null; if (P.swing > 0) P.swing -= dt * 2.6;
     if (S.buff && S.buff.left > 0) S.buff.left -= dt; if (S.meal && (S.meal.left -= dt) <= 0) { UI.log(`The ${itemName((S.meal.fine ? 'fine' : 'dish') + S.meal.t)} has worn off.`); S.meal = null; S.hp = Math.min(S.hp, Core.maxHp(S)); UI.dirty(); }
@@ -6734,8 +6738,8 @@ const Play = (() => {
     if (shots.length) stepShots(dt); stepMobs(dt); stepNpcs(dt); if (zones.length) stepZones(dt);
     // a new land counts once you have been in it for a moment
     below(dt); Hush.tick(dt); Clue.tick(dt); const zk = World.zoneAt(P.x, P.z), r = zk ? P.region : World.regionAt(Math.round(P.x), Math.round(P.z)); P.edge = r === P.region ? 0 : (P.edge || 0) + dt; if (P.edge > 1.2) { P.edge = 0; P.region = r; const T = TIERS[TIER_OF[r]]; UI.arrive(r, T.d === 'N' ? 'The heart of the world' : `${T.name} · level ${REQ(TIER_OF[r])}+${REQ(TIER_OF[r]) > Core.combat(S) + 12 ? ' · too strong for you now' : ''}`); if (!S.cnt['visit:' + r]) { S.cnt['visit:' + r] = 1; UI.dirty(); } }
-    const town = World.towns.find(c => Math.hypot(c.x - P.x, c.z - P.z) < c.r - 2); if (town !== P.town) { P.town = town; if (town && clock > 2) UI.toast(town.name, TIERS[TIER_OF[town.d]].col, `${WEEK[dayOf(Date.now()) % 7]}, ${UI.clock()}`); }
-    for (const e of stations) if (e.st === 'way' && !S.way[e.d] && dist(e) < 9) { S.way[e.d] = 1; UI.log('Waystone discovered: ' + TIERS[TIER_OF[e.d]].place + '.', 'good'); Sound.play('level'); }
+    const town = (wayT > .29 || tick.town === undefined) ? (tick.town = World.towns.find(c => Math.hypot(c.x - P.x, c.z - P.z) < c.r - 2) || null) : tick.town; if (town !== P.town) { P.town = town; if (town && clock > 2) UI.toast(town.name, TIERS[TIER_OF[town.d]].col, `${WEEK[dayOf(Date.now()) % 7]}, ${UI.clock()}`); }
+    if ((wayT -= dt) <= 0) { wayT = .3; for (const e of stations) if (e.st === 'way' && !S.way[e.d] && dist(e) < 9) { S.way[e.d] = 1; UI.log('Waystone discovered: ' + TIERS[TIER_OF[e.d]].place + '.', 'good'); Sound.play('level'); } }
   }
 
   // ---- caves, crypts and what is in them ----
@@ -7520,21 +7524,19 @@ window.ShardsUpdate = ShardsUpdate;
   const lazy = (src, done) => { const el = document.createElement('script'); el.src = src; el.onload = done; el.onerror = done; document.body.append(el); };
   const later = f => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 350));
   const go = () => {
-    // Skins (part2) load BEFORE the game starts, like before 0.21: parsing
-    // 8 MB and rebuilding every creature during play caused the lag.
-    // Music (part3, 22 MB) waits for the first tap and a quiet moment.
-    const lt = document.getElementById('lt'); if (lt) lt.textContent = 'Building the world…';
-    lazy('part2.js', () => {
-      try {
-        Play.start();
-        requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('gone'); setTimeout(() => l.remove(), 700); }));
-        let musicDone = false;
-        const loadMusic = () => { if (musicDone) return; musicDone = true; later(() => lazy('part3.js', () => { try { Music.start(); } catch (e) { } })); };
-        addEventListener('pointerdown', () => setTimeout(loadMusic, 6000), { once: true });
-        setTimeout(loadMusic, 45000);
-        setTimeout(() => { try { ShardsUpdate.check(false); } catch (e) { } }, 4000);
-      } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; }
-    });
+    // Start at once with loose creature models; the 8 MB skins (part2)
+    // load in idle time after the first frames and creatures reskin
+    // one per frame. Music (part3, 22 MB base64) waits for a quiet moment.
+    try {
+      Play.start();
+      requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('gone'); setTimeout(() => l.remove(), 700); }));
+      later(() => lazy('part2.js', () => { try { Render.reskin(); } catch (e) { } }));
+      let musicDone = false;
+      const loadMusic = () => { if (musicDone) return; musicDone = true; later(() => lazy('part3.js', () => { try { Music.start(); } catch (e) { } })); };
+      addEventListener('pointerdown', () => setTimeout(loadMusic, 6000), { once: true });
+      setTimeout(loadMusic, 45000);
+      setTimeout(() => { try { ShardsUpdate.check(false); } catch (e) { } }, 4000);
+    } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; }
   };
   if (typeof Play === 'undefined') document.getElementById('lt').textContent = 'The game could not load. Your browser needs WebGL (3D). Reload the page or try another browser.';
   else requestAnimationFrame(() => requestAnimationFrame(go));
