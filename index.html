@@ -146,8 +146,7 @@ body:has(#panel:not([hidden])):has(#foe:not([hidden])) #goal,body:has(#panel:not
 */
 
 </script>
-<script>
-// Shards online shim: implementeert window.claude.use("room") bovenop een
+<script>// Shards online shim: implementeert window.claude.use("room") bovenop een
 // publieke MQTT-broker, zodat de game ongewijzigd online met vrienden werkt.
 // Protocol van de game (Net-module): onPeers krijgt {joined, updated, left},
 // peers hebben {peer, isMe, kind:"viewer", presence:{p}}, presence({p})
@@ -160,6 +159,8 @@ body:has(#panel:not([hidden])):has(#foe:not([hidden])) #goal,body:has(#panel:not
   var PREFIX = "shards-v1/";
   var client = null, connecting = null;
   var rooms = {}; // roomName -> room object
+  var busSubs = {}; // channel -> [cb]
+  var busQueue = []; // berichten tot de verbinding er is
 
   function peerId() {
     return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -172,7 +173,12 @@ body:has(#panel:not([hidden])):has(#foe:not([hidden])) #goal,body:has(#panel:not
     connecting = new Promise(function (resolve, reject) {
       var c = mqtt.connect(BROKER, { clientId: "sh-" + ME, clean: true, connectTimeout: 8000, reconnectPeriod: 2000 });
       var to = setTimeout(function () { reject(new Error("timeout")); }, 9000);
-      c.on("connect", function () { clearTimeout(to); client = c; resolve(c); });
+      c.on("connect", function () {
+        clearTimeout(to); client = c;
+        for (var ch in busSubs) c.subscribe(PREFIX + "bus/" + ch + "/+", { qos: 1 });
+        busQueue.splice(0).forEach(function (q) { c.publish(q[0], q[1], q[2]); });
+        resolve(c);
+      });
       c.on("error", function (e) { clearTimeout(to); reject(e); });
       c.on("message", function (topic, payload) { onMessage(topic, payload); });
     });
@@ -182,7 +188,15 @@ body:has(#panel:not([hidden])):has(#foe:not([hidden])) #goal,body:has(#panel:not
 
   function onMessage(topic, payload) {
     var parts = topic.split("/");
-    if (parts.length !== 3 || parts[0] !== "shards-v1") return;
+    if (parts[0] !== "shards-v1") return;
+    if (parts[1] === "bus" && parts.length === 4) {
+      var subs = busSubs[parts[2]]; if (!subs || !subs.length) return;
+      var text = payload.toString(), bmsg = null;
+      if (text) { try { bmsg = JSON.parse(text); } catch (e) { return; } }
+      subs.slice().forEach(function (cb) { try { cb(parts[3], bmsg); } catch (e) {} });
+      return;
+    }
+    if (parts.length !== 3) return;
     var room = rooms[parts[1]];
     if (!room) return;
     var peer = parts[2];
@@ -263,13 +277,33 @@ body:has(#panel:not([hidden])):has(#foe:not([hidden])) #goal,body:has(#panel:not
     });
   }
 
+  // Generieke bus voor trade/Grand Exchange, zelfde verbinding als presence.
+  // Topic: shards-v1/bus/<channel>/<peerId>. Berichten zijn JSON; een leeg
+  // retained bericht wist een eerder retained bericht (receipts opruimen).
+  window.ShardsBus = {
+    me: ME,
+    connected: function () { return !!(client && client.connected); },
+    ready: function () { return connect().then(function () { return true; }).catch(function () { return false; }); },
+    publish: function (channel, obj, opts) {
+      var topic = PREFIX + "bus/" + channel + "/" + ME;
+      var payload = obj == null ? "" : JSON.stringify(obj);
+      var o = { qos: 1, retain: !!(opts && opts.retain) };
+      if (client && client.connected) client.publish(topic, payload, o);
+      else { busQueue.push([topic, payload, o]); connect().catch(function () {}); }
+    },
+    subscribe: function (channel, cb) {
+      (busSubs[channel] = busSubs[channel] || []).push(cb);
+      if (client && client.connected) client.subscribe(PREFIX + "bus/" + channel + "/+", { qos: 1 });
+      else connect().catch(function () {});
+    }
+  };
+
   window.claude = window.claude || {};
   window.claude.use = function (what) {
     if (what !== "room") return Promise.resolve(null); // db/user: geen cloud, localStorage blijft leidend
     return openRoom("world").catch(function () { return null; });
   };
 })();
-
 </script>
 <script>/**
  * @license
@@ -5837,7 +5871,7 @@ const UI = (() => {
     map: S => `<h2>World map</h2>${bigMap()}<p class="btns">${btn('atlas', 'Unfold the map')}</p>${legend}`,
     opts: S => `<h2>Options</h2><label><input type="checkbox" id="o-sound" data-opt="sound" ${S.opt.sound ? 'checked' : ''}> Sound effects</label><label>Music <input type="range" id="o-music" data-opt="music" min="0" max="100" step="5" value="${S.opt.music}" aria-label="Music volume"></label><label><input type="checkbox" id="o-gear" data-opt="autogear" ${S.opt.autogear ? 'checked' : ''}> Equip better gear right away</label><label>Graphics <select id="o-gfx" data-opt="gfx">${[['auto', 'Automatic'], ['high', 'High'], ['low', 'Low']].map(([k, n]) => `<option value="${k}" ${S.opt.gfx === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <h3>Saving</h3><p class="note">${(Net.server ? { ok: 'Saved online. Use “Play on another device” to play the same character on your phone and PC.', zoeken: 'Connecting…', fout: 'The server cannot be reached right now. Your progress is safe on this device.' } : 0)[Play.Cloud.state] || { ok: 'Saved to your account. You play the same character on your phone and PC.', zoeken: 'Connecting to your account…', geen: 'Saved in this app. To bring over a character from somewhere else, copy the save code there and load it here.', fout: 'Your account cannot be reached right now. Your progress is safe on this device.' }[Play.Cloud.state]}</p><p class="btns">${btn('export', 'Copy save code')}${btn('import', 'Load save code')}${btn('wipe', 'Start over', true, 'red')}</p>
-      ${Net.state === 'none' ? '' : `<h3>Together</h3><p class="btns">${btn('players', 'Players')}${Net.server ? btn('link', 'Play on another device') : ''}</p>`}<h3>Your character</h3><p class="btns">${btn('who', 'Name and looks')}</p><h3>Controls</h3><p class="btns">${btn('tutorial', 'Play the tutorial')}</p><p class="note">Tap to walk or to do something. Hold (PC: right-click) for more choices. Drag to turn the camera, pinch or scroll to zoom. On PC you can also walk with WASD.</p>`,
+      ${Net.state === 'none' ? '' : `<h3>Together</h3><p class="btns">${btn('players', 'Players')}${btn('ge', 'Grand Exchange')}${Net.server ? btn('link', 'Play on another device') : ''}</p>`}<h3>Your character</h3><p class="btns">${btn('who', 'Name and looks')}</p><h3>Controls</h3><p class="btns">${btn('tutorial', 'Play the tutorial')}</p><p class="note">Tap to walk or to do something. Hold (PC: right-click) for more choices. Drag to turn the camera, pinch or scroll to zoom. On PC you can also walk with WASD.</p>`,
   };
   function bestGear(S, k) { for (let t = ladder(k).length - 1; t > (S.gear[GEAR[k].slot] ?? -1); t--) if (Core.have(S, k + t) && Core.canEquip(S, k + t)) return k + t; return null; }
   // in words: where the person you need is right now
@@ -5925,8 +5959,8 @@ const UI = (() => {
     board: (S, d) => { const day = dayOf(Date.now()); return [`Notice board of ${CITY[d]}`, `<p class="note">Three small jobs. New ones appear every game day, which is every 24 minutes.</p>${[0, 1, 2].map(k => { const id = `b:${day}:${d}:${k}`, j = questDef(id), st = j.steps[0], on = S.q[id], ok = Core.questReady(S, id); return `<div class="row ${S.qd[id] ? 'off' : on ? 'on' : ''}">${ico('quest')}<div><b>${Talk.stepText(st)}</b><small>${S.qd[id] ? 'Done and paid' : on ? `${ok ? st.n : S.q[id][1]}/${st.n}` : Talk.reward(j)}</small></div>${S.qd[id] ? '' : ok ? btn('pay:' + id, 'Get paid') : on ? btn('track:' + id, 'Follow') : btn('job:' + id, 'Take job')}</div>`; }).join('')}${Object.keys(S.q).filter(id => id.startsWith('b:') && id.split(':')[2] === d && +id.split(':')[1] < day).map(id => `<div class="row on">${ico('quest')}<div><b>${Talk.stepText(questDef(id).steps[0])}</b><small>From an earlier day</small></div>${Core.questReady(S, id) ? btn('pay:' + id, 'Get paid') : btn('drop:' + id, 'Give up')}</div>`).join('')}`]; },
     road: S => ['Signpost', road(S)],
     hero: (S, id) => { const m = MOB[id], n = S.cnt['kill:' + id] || 0; return [m.name, `<div class="hero big-hero hero-${id}"></div><p class="note"><b>Level ${m.lv} · ${TIERS[m.t].place} · fears ${WEAK_WORD[weakTo(m)]}</b><br>${BEAST[id]}${n ? `<br>Beaten ${fmt(n)}x.` : ''}</p>`]; },
-    online: S => ['Players', `<p class="note">${{ on: 'You are online. Players carry their name above their head and are the blue dots on the map.', off: 'No connection right now. You can keep playing; the others come back by themselves.', none: 'This version of the game has no shared world.', wait: 'Connecting…' }[Net.state]}</p>${Render.players.map(e => { const c = World.regionAt(Math.round(e.px), Math.round(e.pz)); return `<div class="row"><i class="dotc" style="background:${e.p.o[0] === 8 ? '#8b8578' : LOOKS.cape[e.p.o[0]]}"></i><div><b>${esc(e.p.n)}</b><small>Level ${e.p.l} · ${TIERS[TIER_OF[c]].place}</small></div>${btn('meet:' + e.id, 'Walk to')}</div>`; }).join('') || (Net.state === 'on' ? '<p class="note"><b>Nobody else is here at the moment.</b></p>' : '')}<p class="btns">${btn('who', 'Name and looks')}${btn('chat', 'Say something', Net.state === 'on' && !!S.name)}${Net.server ? btn('link', 'Play on another device') : ''}</p>`],
-    mate: (S, id) => { const e = Render.players.find(e => e.id === id); if (!e) return ['Gone', '<p class="note">This player has just left.</p>']; const g = e.p.g, it = ['sword', 'helm', 'body', 'shield'].map((k, i) => g[i] == null ? '' : `<div class="row">${ico(k, g[i])}<div><b>${itemName(k + g[i])}</b></div></div>`).join(''); return [esc(e.p.n), `<p class="note">Combat level ${e.p.l}, total level ${e.p.tl}.</p>${it || '<p class="note">Wears no armour and carries no weapon.</p>'}<p class="btns">${btn('wave', 'Say hello')}</p>`]; },
+    online: S => ['Players', `<p class="note">${{ on: 'You are online. Players carry their name above their head and are the blue dots on the map.', off: 'No connection right now. You can keep playing; the others come back by themselves.', none: 'This version of the game has no shared world.', wait: 'Connecting…' }[Net.state]}</p>${Render.players.map(e => { const c = World.regionAt(Math.round(e.px), Math.round(e.pz)); return `<div class="row"><i class="dotc" style="background:${e.p.o[0] === 8 ? '#8b8578' : LOOKS.cape[e.p.o[0]]}"></i><div><b>${esc(e.p.n)}</b><small>Level ${e.p.l} · ${TIERS[TIER_OF[c]].place}</small></div>${btn('meet:' + e.id, 'Walk to')}${btn('trade:' + e.id, 'Trade')}</div>`; }).join('') || (Net.state === 'on' ? '<p class="note"><b>Nobody else is here at the moment.</b></p>' : '')}<p class="btns">${btn('who', 'Name and looks')}${btn('chat', 'Say something', Net.state === 'on' && !!S.name)}${Net.server ? btn('link', 'Play on another device') : ''}</p>`],
+    mate: (S, id) => { const e = Render.players.find(e => e.id === id); if (!e) return ['Gone', '<p class="note">This player has just left.</p>']; const g = e.p.g, it = ['sword', 'helm', 'body', 'shield'].map((k, i) => g[i] == null ? '' : `<div class="row">${ico(k, g[i])}<div><b>${itemName(k + g[i])}</b></div></div>`).join(''); return [esc(e.p.n), `<p class="note">Combat level ${e.p.l}, total level ${e.p.tl}.</p>${it || '<p class="note">Wears no armour and carries no weapon.</p>'}<p class="btns">${btn('wave', 'Say hello')}${btn('trade:' + e.id, 'Trade', Net.state === 'on')}</p>`]; },
     who: S => [S.made ? 'Name and looks' : 'Who are you?', `<p class="me"><input id="myname" maxlength="16" placeholder="Your name" aria-label="Your name" autocomplete="off" value="${esc(draft.name)}">${btn('rndname', 'Random name')}${btn('rndlook', 'Random look')}</p><nav class="parts">${Object.entries(LOOK_PAGE).map(([k, [n]]) => `<button class="${draft.page === k ? 'on' : ''}" data-act="part:${k}">${n}</button>`).join('')}</nav><div class="looks">${LOOK_PAGE[draft.page].slice(1).map(looks).join('')}</div>${btn('iam', S.made ? 'Save' : 'Enter Velmora', true, 'gold go')}`],
     link: () => ['Play on another device', `<p class="note">Open this link on your other phone or PC to play the same character there. Keep it to yourself: whoever has it can play as you. To invite somebody, send them the address of the game without the last part.</p><textarea rows="3" readonly id="mylink">${esc(Net.link())}</textarea><p class="btns">${btn('copylink', 'Copy my link')}</p>`],
     take: () => ['Play this character here?', `<p class="note">This link belongs to a character from another device. ${S0() ? 'The character on this device stays on the server under its own link. Copy that link first if you want to keep it.' : ''}</p><p class="btns">${btn('dotake', 'Play this character')}${btn('notake', 'Keep the one I have')}</p>${S0() ? `<textarea rows="3" readonly>${esc(Net.link())}</textarea>` : ''}`],
@@ -6462,6 +6496,433 @@ const Play = (() => {
   const api = { poke: (x, y) => { if (Render.pick(x, y).ents.length) tap(x, y); }, cast, gild, coolOf, cool, around, isPulled: e => !!pulled[boxId(e)], lead: () => { npcT = 0; }, yield_, recheck, leave() { paused = true; }, get paused() { return paused; }, rest, byHand, awake, here, touch: () => { lastInput = performance.now(); }, get zones() { return zones; }, npcs, S, P, Cloud, stick, start, setTask, stop, use, walk, travel, jump, save, load, tick, draw, emit, wipe() { load(Core.fresh()); save(true); }, code: () => btoa(unescape(encodeURIComponent(pack()))) };
   return api;
 })();
+</script>
+<script>
+// Trade + Grand Exchange for Shards. No server and no accounts: everything
+// travels over the same public MQTT broker as presence (window.ShardsBus).
+// Safety model: both sides first put their offer in escrow (deducted locally,
+// persisted in localStorage) and publish a retained "prepared" receipt. Only
+// when both receipts exist does each side claim the other's offer. If the
+// other side never prepares, the escrow is refunded after a timeout. A
+// determined cheater with a modified client can still misbehave; there is no
+// server to stop that. Normal play between honest clients cannot duplicate.
+const MarketCore = (() => {
+  const cleanOffer = (o, parseItem) => {
+    if (!o || typeof o !== 'object') return null;
+    const items = {}; let entries = 0;
+    for (const id in o.items || {}) {
+      const q = Math.floor(o.items[id]);
+      if (!parseItem(id) || !(q > 0) || q > 1e6) return null;
+      items[id] = q; if (++entries > 28) return null;
+    }
+    const coins = Math.floor(o.coins || 0);
+    if (!(coins >= 0) || coins > 1e12) return null;
+    return { items, coins };
+  };
+  const offerKey = o => JSON.stringify([Object.keys(o.items).sort().map(id => [id, o.items[id]]), o.coins]);
+  const emptyOffer = o => !o.coins && !Object.keys(o.items).length;
+
+  function create(env) {
+    const bus = env.bus, parseItem = env.parseItem;
+    const now = env.now || Date.now;
+    const store = {
+      load() { try { return JSON.parse(env.storage.get('shards-market-v1')) || {}; } catch (e) { return {}; } },
+      save(d) { try { env.storage.set('shards-market-v1', JSON.stringify(d)); } catch (e) {} }
+    };
+    const data = Object.assign({ orders: [], pending: {}, done: {} }, store.load());
+    const persist = () => store.save(data);
+    const uid = p => p + '-' + bus.me + '-' + Math.random().toString(36).slice(2, 9) + now().toString(36);
+    const log = (m, k) => env.log && env.log(m, k);
+    const changed = () => { env.save && env.save(); env.onChange && env.onChange(); };
+
+    const canAfford = o => env.state().coins >= o.coins && Object.entries(o.items).every(([id, q]) => env.have(id) >= q);
+    function deduct(o) { env.state().coins -= o.coins; for (const [id, q] of Object.entries(o.items)) env.take(id, q); }
+    function grant(o) { env.state().coins += o.coins; for (const [id, q] of Object.entries(o.items)) env.give(id, q); }
+
+    // ---- escrow exchange (used by trade and by GE fills) ----
+    // opts.preEscrowed: myOffer was already deducted (GE order escrow).
+    function startExchange(peer, myOffer, theirOffer, tx, opts = {}) {
+      myOffer = cleanOffer(myOffer, parseItem); theirOffer = cleanOffer(theirOffer, parseItem);
+      if (!myOffer || !theirOffer || !tx || data.pending[tx]) return false;
+      if (!opts.preEscrowed) { if (!canAfford(myOffer)) return false; deduct(myOffer); }
+      data.pending[tx] = { peer, myOffer, theirOffer, t: now(), kind: opts.kind || 'trade', orderId: opts.orderId || null };
+      persist(); changed();
+      bus.publish('receipt', { tx, offer: myOffer, t: now() }, { retain: true });
+      bus.publish('trade', { kind: 'prepared', to: peer, tx });
+      return true;
+    }
+    function claim(tx) {
+      const p = data.pending[tx]; if (!p || p.claimed) return false;
+      p.claimed = 1; persist();
+      grant(p.theirOffer); changed();
+      bus.publish('ack', { tx, t: now() }, { retain: true });
+      data.done[tx] = { offer: p.myOffer, t: now() }; // tombstone: re-send receipt if counterpart prepares late
+      delete data.pending[tx]; persist();
+      log('Trade complete.', 'good');
+      return true;
+    }
+    function onReceipt(from, msg) {
+      if (!msg || !msg.tx) return;
+      const p = data.pending[msg.tx];
+      if (!p || from === bus.me || p.claimed) return;
+      const theirs = cleanOffer(msg.offer, parseItem);
+      if (theirs && offerKey(theirs) === offerKey(p.theirOffer)) claim(msg.tx);
+    }
+    function refundStale() {
+      let dirty = false;
+      for (const tx in data.pending) {
+        const p = data.pending[tx];
+        if (!p.claimed && now() - p.t > 15 * 60 * 1000) {
+          grant(p.myOffer); delete data.pending[tx]; dirty = true;
+          bus.publish('receipt', null, { retain: true });
+          log('A trade did not finish, so your offer was returned.', 'bad');
+        }
+      }
+      if (dirty) { persist(); changed(); }
+    }
+
+    // ---- player trade session ----
+    let session = null; // {id, peer, name, mine, theirs, myAccept, theirAccept, stage}
+    const hashOf = s => [offerKey(s.mine), offerKey(s.theirs)].sort().join('|');
+    function tradeRequest(peer, name) {
+      if (session) return log('Finish your current trade first.', 'bad');
+      session = { id: uid('tr'), peer, name, mine: { items: {}, coins: 0 }, theirs: { items: {}, coins: 0 }, myAccept: false, theirAccept: false, stage: 'waiting' };
+      bus.publish('trade', { kind: 'req', to: peer, id: session.id, name: env.name() });
+      env.onChange && env.onChange();
+    }
+    function tradeAnswer(req, ok) {
+      if (!ok) return bus.publish('trade', { kind: 'decline', to: req.from, id: req.id });
+      if (session) return bus.publish('trade', { kind: 'decline', to: req.from, id: req.id });
+      session = { id: req.id, peer: req.from, name: req.name, mine: { items: {}, coins: 0 }, theirs: { items: {}, coins: 0 }, myAccept: false, theirAccept: false, stage: 'open' };
+      bus.publish('trade', { kind: 'acceptReq', to: req.from, id: req.id, name: env.name() });
+      env.onChange && env.onChange();
+    }
+    function tradeSetOffer(offer) {
+      if (!session || session.stage !== 'open') return false;
+      offer = cleanOffer(offer, parseItem); if (!offer || !canAfford(offer)) return false;
+      session.mine = offer; session.myAccept = false; session.theirAccept = false;
+      bus.publish('trade', { kind: 'offer', to: session.peer, id: session.id, offer });
+      env.onChange && env.onChange(); return true;
+    }
+    function tradeAccept() {
+      if (!session || session.stage !== 'open' || !canAfford(session.mine)) return;
+      session.myAccept = true;
+      bus.publish('trade', { kind: 'accept', to: session.peer, id: session.id, hash: hashOf(session) });
+      maybeCommit(); env.onChange && env.onChange();
+    }
+    function maybeCommit() {
+      if (!session || session.stage !== 'open' || !session.myAccept || !session.theirAccept) return;
+      const s = session; session = null;
+      if (!startExchange(s.peer, s.mine, s.theirs, s.id, { kind: 'trade' })) log('Trade failed: you no longer have what you offered.', 'bad');
+      env.onChange && env.onChange();
+    }
+    function tradeCancel() {
+      if (!session) return;
+      bus.publish('trade', { kind: 'cancel', to: session.peer, id: session.id });
+      session = null; env.onChange && env.onChange();
+    }
+    let incomingReq = null;
+    function onTrade(from, msg) {
+      if (!msg || msg.to !== bus.me) return;
+      if (msg.kind === 'prepared') { // counterpart escrowed: re-send my receipt in case they missed it
+        const p = data.pending[msg.tx], d = data.done[msg.tx];
+        if (p && !p.claimed) bus.publish('receipt', { tx: msg.tx, offer: p.myOffer, t: now() }, { retain: true });
+        else if (d) bus.publish('receipt', { tx: msg.tx, offer: d.offer, t: now() }, { retain: true });
+        return;
+      }
+      if (msg.kind === 'req') { incomingReq = { from, id: msg.id, name: String(msg.name || 'A player').slice(0, 16) }; log(incomingReq.name + ' wants to trade with you.', 'folk'); env.onChange && env.onChange(); return; }
+      if (!session || msg.id !== session.id || from !== session.peer) return;
+      if (msg.kind === 'acceptReq') { session.stage = 'open'; session.name = String(msg.name || session.name).slice(0, 16); }
+      else if (msg.kind === 'decline') { log(session.name + ' declined the trade.', 'bad'); session = null; }
+      else if (msg.kind === 'cancel') { log(session.name + ' cancelled the trade.', 'bad'); session = null; }
+      else if (msg.kind === 'offer') { const o = cleanOffer(msg.offer, parseItem); if (o) { session.theirs = o; session.myAccept = false; session.theirAccept = false; } }
+      else if (msg.kind === 'accept') { if (msg.hash === hashOf(session)) { session.theirAccept = true; maybeCommit(); } }
+      env.onChange && env.onChange();
+    }
+
+    // ---- Grand Exchange ----
+    const remote = new Map(); // orderId -> {...order, peer, name, seen}
+    const publishOrders = () => { for (const o of data.orders) bus.publish('ge', { kind: 'order', order: o, name: env.name() }); };
+    function geCreate(side, item, qty, price) {
+      qty = Math.floor(qty); price = Math.floor(price);
+      if (!parseItem(item) || !(qty > 0) || qty > 1e6 || !(price > 0) || price > 1e9) return null;
+      if (data.orders.length >= 8) { log('You can have at most 8 Grand Exchange offers.', 'bad'); return null; }
+      const escrow = side === 'sell' ? { items: { [item]: qty }, coins: 0 } : { items: {}, coins: qty * price };
+      if (!canAfford(escrow)) { log(side === 'sell' ? 'You do not have that many.' : 'You do not have enough coins.', 'bad'); return null; }
+      deduct(escrow);
+      const o = { id: uid('ge'), side, item, qty, price, t: now() };
+      data.orders.push(o); persist(); changed(); publishOrders();
+      return o;
+    }
+    function geCancel(id) {
+      const i = data.orders.findIndex(o => o.id === id); if (i < 0) return false;
+      const o = data.orders[i];
+      grant(o.side === 'sell' ? { items: { [o.item]: o.qty }, coins: 0 } : { items: {}, coins: o.qty * o.price });
+      data.orders.splice(i, 1); persist(); changed();
+      bus.publish('ge', { kind: 'cancel', id });
+      return true;
+    }
+    // I fill somebody else's order. Their client must confirm first.
+    function geFill(order, qty) {
+      qty = Math.min(Math.floor(qty), order.qty);
+      if (!(qty > 0)) return;
+      const mine = order.side === 'sell' ? { items: {}, coins: qty * order.price } : { items: { [order.item]: qty }, coins: 0 };
+      if (!canAfford(mine)) return log(order.side === 'sell' ? 'You do not have enough coins.' : 'You do not have that many.', 'bad');
+      const tx = uid('tx');
+      pendingFills[tx] = { orderId: order.id, qty, peer: order.peer, t: now() };
+      bus.publish('ge', { kind: 'fill', to: order.peer, orderId: order.id, qty, price: order.price, tx, name: env.name() });
+      log('Offer sent to ' + order.name + '…');
+    }
+    const pendingFills = {};
+    function onGE(from, msg) {
+      if (!msg) return;
+      if (msg.kind === 'order' && from !== bus.me) {
+        const o = msg.order;
+        if (o && parseItem(o.item) && (o.side === 'sell' || o.side === 'buy') && o.qty > 0 && o.qty <= 1e6 && o.price > 0 && o.price <= 1e9)
+          remote.set(o.id, { id: o.id, side: o.side, item: o.item, qty: Math.floor(o.qty), price: Math.floor(o.price), peer: from, name: String(msg.name || 'A player').slice(0, 16), seen: now() });
+        env.onChange && env.onChange(); return;
+      }
+      if (msg.kind === 'cancel') { remote.delete(msg.id); env.onChange && env.onChange(); return; }
+      if (msg.kind === 'fill' && msg.to === bus.me) {
+        const o = data.orders.find(x => x.id === msg.orderId);
+        const qty = Math.min(Math.floor(msg.qty), o ? o.qty : 0);
+        if (!o || !(qty > 0) || msg.price !== o.price || o.locked) {
+          bus.publish('ge', { kind: 'fillNo', to: from, tx: msg.tx }); return;
+        }
+        o.locked = now() + 30000; o.qty -= qty;
+        const myOffer = o.side === 'sell' ? { items: { [o.item]: qty }, coins: 0 } : { items: {}, coins: qty * o.price };
+        const theirOffer = o.side === 'sell' ? { items: {}, coins: qty * o.price } : { items: { [o.item]: qty }, coins: 0 };
+        if (o.qty <= 0) data.orders = data.orders.filter(x => x !== o);
+        persist();
+        bus.publish('ge', { kind: 'fillYes', to: from, tx: msg.tx, qty, price: o.price, item: o.item, side: o.side });
+        startExchange(from, myOffer, theirOffer, msg.tx, { kind: 'ge', orderId: o.id, preEscrowed: true });
+        publishOrders(); env.onChange && env.onChange(); return;
+      }
+      if (msg.kind === 'fillYes' && msg.to === bus.me) {
+        const f = pendingFills[msg.tx]; if (!f) return; delete pendingFills[msg.tx];
+        const myOffer = msg.side === 'sell' ? { items: {}, coins: msg.qty * msg.price } : { items: { [msg.item]: msg.qty }, coins: 0 };
+        const theirOffer = msg.side === 'sell' ? { items: { [msg.item]: msg.qty }, coins: 0 } : { items: {}, coins: msg.qty * msg.price };
+        if (!startExchange(from, myOffer, theirOffer, msg.tx, { kind: 'ge', orderId: f.orderId }))
+          log('The Grand Exchange deal fell through.', 'bad');
+        env.onChange && env.onChange(); return;
+      }
+      if (msg.kind === 'fillNo' && msg.to === bus.me) { delete pendingFills[msg.tx]; log('That offer is no longer available.', 'bad'); env.onChange && env.onChange(); }
+    }
+    function sweep() {
+      for (const tx in data.done) if (now() - data.done[tx].t > 3600000) delete data.done[tx];
+      for (const [id, o] of remote) if (now() - o.seen > 25000) remote.delete(id);
+      for (const o of data.orders) if (o.locked && o.locked < now()) delete o.locked;
+      refundStale();
+    }
+
+    bus.subscribe('trade', onTrade);
+    bus.subscribe('ge', onGE);
+    bus.subscribe('receipt', onReceipt);
+    bus.subscribe('ack', (from, msg) => { if (msg && msg.tx && from !== bus.me) bus.publish('receipt', null, { retain: true }); });
+    publishOrders();
+    const timer = setInterval(() => { publishOrders(); sweep(); }, 8000);
+    if (timer.unref) timer.unref();
+
+    return {
+      tradeRequest, tradeAnswer, tradeSetOffer, tradeAccept, tradeCancel,
+      get session() { return session; }, get incomingReq() { return incomingReq; },
+      clearReq() { incomingReq = null; },
+      geCreate, geCancel, geFill, publishOrders,
+      myOrders: () => data.orders.slice(),
+      remoteOrders: () => [...remote.values()],
+      pending: () => Object.keys(data.pending).length,
+      _data: data, _remote: remote, _sweep: sweep
+    };
+  }
+  return { create, cleanOffer, offerKey, emptyOffer };
+})();
+if (typeof module !== 'undefined') module.exports = MarketCore;
+
+</script>
+<script>
+// Market UI: trade window + Grand Exchange panel, in the game's own style.
+// Entry points: "Grand Exchange" button next to the online button, Trade
+// buttons in the Players window and on a player's card (data-act="trade:<id>"
+// / data-act="ge", intercepted here before the game's own click handler).
+(() => {
+  const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+  const fmt = n => Math.floor(n).toLocaleString('en-GB');
+  const KINDS = ['ore', 'bar', 'log', 'fish', 'food', 'herb', 'pot', 'arrow', 'rune', 'cloth', 'hide', 'crop', 'dish', 'fine', 'meat',
+    'sword', 'helm', 'body', 'shield', 'pick', 'axe', 'rod', 'bow', 'staff', 'hat', 'robe', 'tome', 'cap', 'coat', 'quiver'];
+  const ALL_ITEMS = [];
+  for (const k of KINDS) for (let t = 0; t < 14; t++) { const id = k + t; if (parseItem(id)) ALL_ITEMS.push(id); }
+
+  const style = document.createElement('style');
+  style.textContent = `#market{position:fixed;inset:0;background:#070814b0;display:grid;place-items:center;padding:12px;z-index:6}
+  #market .box{width:min(640px,100%);max-height:min(860px,100%);display:flex;flex-direction:column}
+  #market .in{overflow:auto;padding:10px 14px}
+  #market header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 0}
+  #market h2{margin:0;font-size:20px}
+  #market .tabs{display:flex;gap:6px;padding:10px 14px 0}
+  #market input,#market select{background:#12142a;border:1px solid var(--line);border-radius:6px;color:var(--ink);padding:8px;font:inherit;min-height:40px}
+  #market input[type=number]{width:96px}
+  #market .offer{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+  #market .offer span{background:#12142a;border:1px solid #333858;border-radius:6px;padding:6px 8px;display:inline-flex;gap:6px;align-items:center}
+  #market .cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:560px){#market .cols{grid-template-columns:1fr}}
+  #market .acc{color:var(--good);font-weight:700}`;
+  document.head.append(style);
+
+  const root = document.createElement('div');
+  root.id = 'market'; root.hidden = true;
+  root.innerHTML = `<div class="box" role="dialog" aria-label="Trade and Grand Exchange">
+    <header><h2 id="mk-title">Grand Exchange</h2><button class="b" data-mk="close" aria-label="Close">&times;</button></header>
+    <div class="tabs"><button class="b" data-mk="tab:ge">Grand Exchange</button><button class="b" data-mk="tab:trade">Trade</button></div>
+    <div class="in" id="mk-in"></div></div>`;
+  document.body.append(root);
+
+  let tab = 'ge', geQuery = '', sellItem = '', buyItem = '';
+  const S = () => Play.S;
+  const distTo = e => Math.hypot(e.px - Play.P.x, e.pz - Play.P.z);
+
+  const core = MarketCore.create({
+    bus: window.ShardsBus,
+    parseItem,
+    state: S,
+    have: id => Core.have(S(), id),
+    take: (id, n) => Core.take(S(), id, n),
+    give: (id, n) => Core.toBank(S(), id, n),
+    save: () => { Play.save(true); UI.dirty(); },
+    log: (m, k) => UI.log(m, k),
+    name: () => S().name || 'A player',
+    storage: { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } },
+    onChange: () => { if (typeof core === 'undefined') return; if (!root.hidden) render(); if (core.incomingReq && root.hidden) { tab = 'trade'; open(); } }
+  });
+  window.Market = core;
+
+  const offerHtml = o => {
+    const parts = Object.entries(o.items).map(([id, q]) => `<span>${UI.item(id)} ${esc(itemName(id))} × ${fmt(q)}</span>`);
+    if (o.coins) parts.push(`<span>${fmt(o.coins)} coins</span>`);
+    return parts.join('') || '<span>Nothing yet</span>';
+  };
+  const ownItems = () => [...new Set([...Object.keys(S().bank), ...S().bag])].sort((a, b) => itemName(a).localeCompare(itemName(b)));
+
+  function tradeHtml() {
+    const req = core.incomingReq, s = core.session;
+    let h = '';
+    if (req && !s) h += `<div class="row on"><div><b>${esc(req.name)} wants to trade</b><small>Stand near each other, then accept.</small></div>
+      <button class="b gold" data-mk="req:yes">Accept</button><button class="b" data-mk="req:no">Decline</button></div>`;
+    if (!s) {
+      const near = Render.players.slice().sort((a, b) => distTo(a) - distTo(b));
+      h += `<p class="note">Trade face to face, like in the old days: stand near another player (within a few steps), then send a request. Both sides put items or coins in, both accept, and only then does anything change hands. Changing an offer resets both accepts.</p>`;
+      h += near.length ? near.map(e => `<div class="row"><div><b>${esc(e.p.n)}</b><small>Level ${e.p.l} · ${Math.round(distTo(e))} steps away</small></div>
+        <button class="b" data-mk="ask:${e.id}" ${distTo(e) > 14 ? 'disabled title="Walk closer first"' : ''}>Trade</button></div>`).join('')
+        : '<p class="note"><b>Nobody else is online right now.</b> Send a friend the link to this page.</p>';
+      return h;
+    }
+    if (s.stage === 'waiting') return `<p class="note">Waiting for ${esc(s.name)} to accept…</p><p class="btns"><button class="b red" data-mk="cancel">Cancel</button></p>`;
+    const mine = ownItems();
+    h += `<div class="cols"><div><h3>You offer ${s.myAccept ? '<span class="acc">✓ accepted</span>' : ''}</h3><div class="offer">${offerHtml(s.mine)}</div>
+      <p><select id="mk-add">${mine.map(id => `<option value="${id}">${esc(itemName(id))} (${fmt(Core.have(S(), id))})</option>`).join('')}</select>
+      <input id="mk-qty" type="number" min="1" value="1" aria-label="Amount"> <button class="b" data-mk="add">Add</button></p>
+      <p><input id="mk-coins" type="number" min="0" value="${s.mine.coins}" aria-label="Coins"> coins <button class="b" data-mk="coins">Set</button></p>
+      <p class="btns"><button class="b" data-mk="clear">Clear offer</button></p></div>
+      <div><h3>${esc(s.name)} offers ${s.theirAccept ? '<span class="acc">✓ accepted</span>' : ''}</h3><div class="offer">${offerHtml(s.theirs)}</div>
+      <p class="note">Check carefully. Once both accept, the trade is final.</p></div></div>
+      <p class="btns"><button class="b gold" data-mk="accept" ${s.myAccept ? 'disabled' : ''}>${s.myAccept ? 'Waiting…' : 'Accept trade'}</button>
+      <button class="b red" data-mk="cancel">Cancel</button></p>`;
+    return h;
+  }
+
+  function geHtml() {
+    const remote = core.remoteOrders(), mine = core.myOrders();
+    const q = geQuery.toLowerCase();
+    const match = id => !q || itemName(id).toLowerCase().includes(q);
+    const sells = remote.filter(o => o.side === 'sell' && match(o.item)).sort((a, b) => a.price - b.price);
+    const buys = remote.filter(o => o.side === 'buy' && match(o.item)).sort((a, b) => b.price - a.price);
+    const lowest = {};
+    for (const o of remote) if (o.side === 'sell') lowest[o.item] = Math.min(lowest[o.item] ?? 1e18, o.price);
+    const own = ownItems();
+    if (!sellItem || !own.includes(sellItem)) sellItem = own[0] || '';
+    const buyList = ALL_ITEMS.filter(match).slice(0, 40);
+    if (!buyItem || !ALL_ITEMS.includes(buyItem)) buyItem = buyList[0] || ALL_ITEMS[0];
+    let h = `<p class="note">Buy and sell with other players. Offers stay live while the owner is online; items and coins for an offer are held safely aside until it sells or you cancel. You have <b>${fmt(S().coins)} coins</b>.</p>
+    <p><input id="mk-search" placeholder="Search items…" value="${esc(geQuery)}" aria-label="Search items"></p>
+    <h3>Sell something</h3><p><select id="mk-sell-item">${own.map(id => `<option value="${id}" ${id === sellItem ? 'selected' : ''}>${esc(itemName(id))} (${fmt(Core.have(S(), id))})</option>`).join('')}</select>
+    <input id="mk-sell-qty" type="number" min="1" value="1" aria-label="Amount"> for
+    <input id="mk-sell-price" type="number" min="1" value="${sellItem ? Math.max(1, itemValue(sellItem)) : 1}" aria-label="Price each"> coins each
+    <button class="b gold" data-mk="sell" ${sellItem ? '' : 'disabled'}>Put up for sale</button></p>
+    <h3>Place a buy offer</h3><p><select id="mk-buy-item">${buyList.map(id => `<option value="${id}" ${id === buyItem ? 'selected' : ''}>${esc(itemName(id))}${lowest[id] ? ` · from ${fmt(lowest[id])}` : ''}</option>`).join('')}</select>
+    <input id="mk-buy-qty" type="number" min="1" value="1" aria-label="Amount"> for
+    <input id="mk-buy-price" type="number" min="1" value="${buyItem ? Math.max(1, itemValue(buyItem)) : 1}" aria-label="Price each"> coins each
+    <button class="b gold" data-mk="buyorder">Place buy offer</button></p>`;
+    if (mine.length) h += `<h3>Your offers</h3>` + mine.map(o => `<div class="row">${UI.item(o.item)}<div><b>${o.side === 'sell' ? 'Selling' : 'Buying'} ${fmt(o.qty)} × ${esc(itemName(o.item))}</b><small>${fmt(o.price)} coins each</small></div>
+      <button class="b" data-mk="cancel-order:${o.id}">Cancel</button></div>`).join('');
+    h += `<h3>For sale by others</h3>` + (sells.length ? sells.map(o => `<div class="row">${UI.item(o.item)}<div><b>${fmt(o.qty)} × ${esc(itemName(o.item))}</b><small>${fmt(o.price)} coins each · from ${esc(o.name)}</small></div>
+      <input type="number" min="1" max="${o.qty}" value="${Math.min(o.qty, Math.max(1, Math.floor(S().coins / o.price)))}" id="mk-fill-${o.id}" aria-label="Amount">
+      <button class="b gold" data-mk="fill:${o.id}">Buy</button></div>`).join('') : '<p class="note">Nothing for sale right now. Put something up yourself!</p>');
+    h += `<h3>Others want to buy</h3>` + (buys.length ? buys.map(o => `<div class="row">${UI.item(o.item)}<div><b>${fmt(o.qty)} × ${esc(itemName(o.item))}</b><small>${fmt(o.price)} coins each · ${esc(o.name)} · you have ${fmt(Core.have(S(), o.item))}</small></div>
+      <input type="number" min="1" max="${o.qty}" value="${Math.min(o.qty, Core.have(S(), o.item))}" id="mk-fill-${o.id}" aria-label="Amount">
+      <button class="b gold" data-mk="fill:${o.id}" ${Core.have(S(), o.item) ? '' : 'disabled'}>Sell</button></div>`).join('') : '<p class="note">No buy offers right now.</p>');
+    return h;
+  }
+
+  function render() {
+    document.getElementById('mk-title').textContent = tab === 'ge' ? 'Grand Exchange' : 'Trade';
+    const el = document.getElementById('mk-in');
+    const active = document.activeElement, keep = active && active.id === 'mk-search' ? [active.selectionStart, active.value] : null;
+    el.innerHTML = tab === 'ge' ? geHtml() : tradeHtml();
+    if (keep) { const i = document.getElementById('mk-search'); i.focus(); i.setSelectionRange(keep[0], keep[0]); }
+  }
+  function open(which) { if (which) tab = which; root.hidden = false; core.publishOrders(); render(); }
+  function close() { root.hidden = true; }
+
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-mk]'); if (!b) { if (e.target === root) close(); return; }
+    const [k, a] = b.dataset.mk.split(/:(.*)/s).filter(x => x !== '');
+    const val = id => Math.floor(+document.getElementById(id)?.value || 0);
+    if (k === 'close') close();
+    else if (k === 'tab') { tab = a; render(); }
+    else if (k === 'ask') { const p = Render.players.find(x => x.id === a); if (p) { core.tradeRequest(p.id, p.p.n); render(); } }
+    else if (k === 'req') { const r = core.incomingReq; core.clearReq(); if (r) core.tradeAnswer(r, a === 'yes'); render(); }
+    else if (k === 'add') { const s = core.session, id = document.getElementById('mk-add').value, q = val('mk-qty');
+      const offer = { items: { ...s.mine.items, [id]: Math.min(Core.have(S(), id), (s.mine.items[id] || 0) + q) }, coins: s.mine.coins };
+      if (!core.tradeSetOffer(offer)) UI.log('You do not have that many.', 'bad'); render(); }
+    else if (k === 'coins') { const s = core.session; if (!core.tradeSetOffer({ items: s.mine.items, coins: Math.min(S().coins, val('mk-coins')) })) UI.log('Not enough coins.', 'bad'); render(); }
+    else if (k === 'clear') { core.tradeSetOffer({ items: {}, coins: 0 }); render(); }
+    else if (k === 'accept') { core.tradeAccept(); render(); }
+    else if (k === 'cancel') { core.tradeCancel(); render(); }
+    else if (k === 'sell') { if (core.geCreate('sell', document.getElementById('mk-sell-item').value, val('mk-sell-qty'), val('mk-sell-price'))) UI.log('Your offer is on the Grand Exchange.', 'good'); render(); }
+    else if (k === 'buyorder') { if (core.geCreate('buy', document.getElementById('mk-buy-item').value, val('mk-buy-qty'), val('mk-buy-price'))) UI.log('Your buy offer is on the Grand Exchange.', 'good'); render(); }
+    else if (k === 'cancel-order') { core.geCancel(a); render(); }
+    else if (k === 'fill') { const o = core.remoteOrders().find(x => x.id === a); if (o) core.geFill(o, val('mk-fill-' + a)); render(); }
+  });
+  root.addEventListener('input', e => {
+    if (e.target.id === 'mk-search') { geQuery = e.target.value; render(); }
+    if (e.target.id === 'mk-sell-item') { sellItem = e.target.value; render(); }
+    if (e.target.id === 'mk-buy-item') { buyItem = e.target.value; render(); }
+  });
+
+  // Entry points in the game's own UI (buttons patched into its windows).
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-act="ge"],[data-act^="trade:"]');
+    if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    if (b.dataset.act === 'ge') open('ge');
+    else {
+      const p = Render.players.find(x => x.id === b.dataset.act.slice(6));
+      open('trade');
+      if (p && distTo(p) <= 14) { core.tradeRequest(p.id, p.p.n); render(); }
+      else if (p) UI.log('Walk closer to ' + p.p.n + ' to trade.', 'bad');
+    }
+  }, true);
+
+  // A Grand Exchange button beside the online/chat buttons.
+  const folk = document.getElementById('folk');
+  if (folk) {
+    const b = document.createElement('button');
+    b.id = 'gebtn'; b.textContent = 'GE'; b.title = 'Grand Exchange'; b.setAttribute('aria-label', 'Grand Exchange');
+    b.onclick = () => open('ge');
+    folk.append(b);
+  }
+  window.MarketUI = { open, close };
+})();
+
 </script>
 <script>{
   const l = document.getElementById('load');
