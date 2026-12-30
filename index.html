@@ -122,7 +122,7 @@ body:has(#panel:not([hidden])):has(#foe:not([hidden])) #goal,body:has(#panel:not
 #stove .ing span{position:absolute;top:0;transform:translateX(-50%);transition:top .4s cubic-bezier(.5,0,.9,.6),opacity .15s .35s}#stove .ing .ic{width:46px;height:46px}#stove .ing .in{top:34%;opacity:0}#stove .done{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:4px;background:radial-gradient(#0e1020f0 40%,#0e102000 72%)}#stove .done[hidden]{display:none}#stove .done .ic{width:112px;height:112px;box-shadow:none;border-radius:0}#stove .done b{font:700 21px Cinzel,Georgia,serif;text-align:center}#stove .done.fine b{color:var(--gold)}#stove .done.fine .ic{filter:drop-shadow(0 0 12px #ffd23a)}#stove .done.burnt b{color:#ff8a7a;font-size:30px}
 #stove .dots{display:flex;gap:8px;margin:0}#stove .dots u{width:14px;height:14px;border-radius:50%;border:2px solid #6b7199}#stove .dots .yes{background:#6fd07a;border-color:#6fd07a}#stove .dots .no{background:#e2513f;border-color:#e2513f}#stove .gauge{position:relative;width:min(420px,100%);height:34px;border-radius:9px;background:linear-gradient(90deg,#3d5c8a,#7a6a4a 50%,#a8402c);border:2px solid var(--line);overflow:hidden}#stove .gauge[hidden]{display:none}#stove .good{position:absolute;top:0;bottom:0;background:#5fcf6a;box-shadow:inset 0 0 0 2px #d8ffd0}#stove .pin{position:absolute;top:-2px;bottom:-2px;width:6px;margin-left:-3px;background:#fff;border-radius:3px;box-shadow:0 0 6px #000}#stove .hit{min-width:220px;height:56px;font-size:19px}#stove .end{text-align:center;min-height:2.6em}
 @media(max-height:520px) and (min-aspect-ratio:1/1){#stove{grid-template-columns:auto 1fr;gap:4px 18px}#stove .hob{grid-row:1/6;width:min(260px,56vh)}#stove .hit{height:46px}}
-</style></head><body>
+</style><meta property="og:title" content="Shards Idle — Train skills. Trade. Play together."><meta property="og:description" content="Idle RPG in a shared world: train skills, trade with players and play the Grand Exchange."><meta property="og:image" content="https://becastarmedia.github.io/shards/share.jpg"><meta property="og:url" content="https://becastarmedia.github.io/shards/"><meta name="twitter:card" content="summary_large_image"></head><body>
 <canvas id="c" aria-label="The game world"></canvas><div id="fx" aria-hidden="true"></div><div id="point" aria-hidden="true" hidden><svg viewBox="0 0 40 44" width="46" height="50"><path d="M13 3h14v17h10L20 41 3 20h10z" fill="#ffd23a" stroke="#1a1408" stroke-width="3" stroke-linejoin="round"/></svg></div><div id="pipsay" aria-hidden="true" hidden></div>
 <div id="top"><div id="task" hidden><span class="i"></span><div><b></b><small></small><span class="bar"><i></i></span></div><button class="b" data-act="stop">Stop</button></div><div id="tut" role="status" hidden></div><button id="goal" hidden></button><p id="hover"></p></div>
 <div id="foe" hidden><span class="i"></span><div><b></b><small></small><span class="bar"><i></i></span></div></div>
@@ -2567,8 +2567,10 @@ const World = (() => {
   const fbm = (x, z) => noise(x, z) * .65 + noise(x * 2.3 + 9, z * 2.3 + 4) * .35, angOf = i => (i + .5) * TAU / 8, at = (a, r, side = 0) => [Math.sin(a) * r + Math.cos(a) * side, -Math.cos(a) * r + Math.sin(a) * side];
   // ---- unpack the survey: every number is the difference with its neighbour, see tools/bake.js ----
   function unpack(s, A, w, q) {
-    const B = atob(s), up = new Int32Array(w); let p = 0, run = 0, left = 0;
-    for (let o = 0; o < A.length; o++) { const i = o % w; if (!i) left = 0; let d = 0; if (run) run--; else { d = B.charCodeAt(p++); if (d === 128) { run = B.charCodeAt(p++) - 1; d = 0; } else if (d === 127) { d = B.charCodeAt(p) | B.charCodeAt(p + 1) << 8; p += 2; if (d > 32767) d -= 65536; } else if (d > 127) d -= 256; } const v = (o < w || !i ? i ? left : up[0] : Math.round((left + up[i]) / 2)) + d; A[o] = v * q; left = up[i] = v; }
+    const bin = atob(s), B = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) B[i] = bin.charCodeAt(i); // unpack2
+    const up = new Int32Array(w); let pp = 0, run = 0, left = 0, o = 0;
+    for (let i = 0; i < w; i++, o++) { let d = 0; if (run) run--; else { d = B[pp++]; if (d === 128) { run = B[pp++] - 1; d = 0; } else if (d === 127) { d = B[pp] | B[pp + 1] << 8; pp += 2; if (d > 32767) d -= 65536; } else if (d > 127) d -= 256; } const v = (i ? left : up[0]) + d; A[o] = v * q; left = up[i] = v; }
+    for (; o < A.length;) { left = 0; for (let i = 0; i < w; i++, o++) { let d = 0; if (run) run--; else { d = B[pp++]; if (d === 128) { run = B[pp++] - 1; d = 0; } else if (d === 127) { d = B[pp] | B[pp + 1] << 8; pp += 2; if (d > 32767) d -= 65536; } else if (d > 127) d -= 256; } const v = (i ? ((left + up[i] + 1) >> 1) : up[0]) + d; A[o] = v * q; left = up[i] = v; } }
     return A;
   }
   const hv = unpack(LAND.hv, new Float32Array(W * W), W, .04), SH = unpack(LAND.SH, new Int16Array(W * W), W, 1), RD = unpack(LAND.RD, new Int16Array(W * W), W, 1), RO = unpack(LAND.RO, new Int16Array(W * W), W, 1), REG = unpack(LAND.REG, new Uint8Array(N * N), N, 1), NAMES = ['N', ...RING];  for (const k of ['hv', 'SH', 'RD', 'RO', 'REG']) LAND[k] = '';
@@ -2607,7 +2609,7 @@ const World = (() => {
   const POOLS = [...ponds, ...lakes], blocked = new Uint8Array(N * N), idx = (x, z) => (z + HALF) * N + x + HALF, inside = (x, z) => x >= -HALF && z >= -HALF && x < HALF && z < HALF;
   const isBlocked = (x, z) => !inside(x, z) || blocked[idx(x, z)] === 1;
   // water and slopes too steep to climb
-  for (let z = -HALF; z < HALF; z++) for (let x = -HALF; x < HALF; x++) { const k = (z + HALF) * W + x + HALF, a = hv[k], b = hv[k + 1], c = hv[k + W], d = hv[k + W + 1]; if (a < -1.5 && d < -1.5 || (a + b + c + d) / 4 < .12 || Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.35 && roadDist(x, z) > 2 || (RD[k] + RD[k + 1] + RD[k + W] + RD[k + W + 1]) / 4 < 1.5 ) blocked[idx(x, z)] = 1; }
+  for (let z = -HALF; z < HALF; z++) for (let x = -HALF; x < HALF; x++) { const k = (z + HALF) * W + x + HALF, a = hv[k], b = hv[k + 1], c = hv[k + W], d = hv[k + W + 1]; if (a < -1.5 && d < -1.5 || (a + b + c + d) / 4 < .12 || Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1.35 && RO[Math.min(N, z + HALF + 1) * W + Math.min(N, x + HALF + 1)] * .1 > 2 || (RD[k] + RD[k + 1] + RD[k + W] + RD[k + W + 1]) / 4 < 1.5 ) blocked[(z + HALF) * N + x + HALF] = 1; }
   for (const p of POOLS) for (let z = Math.floor(p.z - p.r * 1.3); z <= p.z + p.r * 1.3; z++) for (let x = Math.floor(p.x - p.r * 1.3); x <= p.x + p.r * 1.3; x++) if (Math.hypot(x - p.x, z - p.z) < edgeOf(p, x, z) - .1) blocked[idx(x, z)] = 1;
   for (const b of bridges) { const [ax, az] = b.a, [bx, bz] = b.b, n = Math.ceil(Math.hypot(bx - ax, bz - az) * 2); for (let i = 0; i <= n; i++) { const x = mix(ax, bx, i / n), z = mix(az, bz, i / n); for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const X = Math.round(x) + u, Z = Math.round(z) + v; if (Math.hypot(X - x, Z - z) > 1.25 || !inside(X, Z)) continue; blocked[idx(X, Z)] = 0; if (riverDist(X, Z) < 1.5 || hvAt(X, Z) < b.y - .3) deck.set(Z * 4096 + X, b.y); } } }
 
@@ -2622,22 +2624,22 @@ const World = (() => {
   // ---- houses you can walk into. First they stand as closed blocks; raiseHouses lets them grow backwards and sideways
   // where nothing is in the way, opens the door and puts the furniture in ----
   const room = new Map(), key = (x, z) => z * 4096 + x, spotIn = (h, u, v) => [h.x + Math.cos(h.ry) * u + Math.sin(h.ry) * v, h.z - Math.sin(h.ry) * u + Math.cos(h.ry) * v], inHouse = (h, x, z) => { const dx = x - h.x, dz = z - h.z, s = Math.sin(h.ry), q = Math.cos(h.ry); return [dx * q - dz * s, dx * s + dz * q]; };
-  const OUT = .36, IN = .65, tilesOf = (h, m) => { const l = [], R = Math.ceil(Math.hypot(h.w, h.l) / 2) + 2; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const X = Math.round(h.x) + a, Z = Math.round(h.z) + b, [u, v] = inHouse(h, X, Z); if (Math.abs(u) < h.w / 2 + m && Math.abs(v) < h.l / 2 + m && inside(X, Z)) l.push([X, Z, u, v]); } return l; };
+  const OUT = .36, IN = .65, tilesOf = (h, m) => { const l = [], R = Math.ceil(Math.hypot(h.w, h.l) / 2) + 2, s = Math.sin(h.ry), q = Math.cos(h.ry), hw = h.w / 2 + m, hl = h.l / 2 + m; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const X = Math.round(h.x) + a, Z = Math.round(h.z) + b, dx = X - h.x, dz = Z - h.z, u = dx * q - dz * s, v = dx * s + dz * q; if (Math.abs(u) < hw && Math.abs(v) < hl && inside(X, Z)) l.push([X, Z, u, v]); } return l; };
   function raiseHouses(c) {
     c.houses.forEach((h, i) => {
       const barn = h.kind === 'barn' || h.kind === 'stable', inn = h.kind === 0, y0 = heightAt(h.x, h.z), other = c.doors.filter((_, j) => j !== i), mine = new Set(tilesOf(h, OUT).map(t => key(t[0], t[1])));
       const fits = o => tilesOf(o, OUT + .25).every(([x, z]) => mine.has(key(x, z)) || !blocked[idx(x, z)] && !deck.has(key(x, z)) && Math.abs(heightAt(x, z) - y0) < .4 && roadDist(x, z) > 1.1 && other.every(d => Math.hypot(d[0] - x, d[1] - z) > 1.5)) && (c.props || []).every(p => { const [u, v] = inHouse(o, p.x, p.z); return Math.abs(u) > o.w / 2 + .5 || Math.abs(v) > o.l / 2 + .5; });
       const grow = (dw, dl) => { const o = { ...h, w: h.w + dw, l: h.l + dl, x: h.x - Math.sin(h.ry) * dl / 2, z: h.z - Math.cos(h.ry) * dl / 2 }; if (!fits(o)) return false; Object.assign(h, { w: +o.w.toFixed(1), l: +o.l.toFixed(1), x: o.x, z: o.z }); return true; };
       if (!barn) { const W = inn ? 9 : 5.8, D = inn ? 7 : h.shop ? 5.6 : 5.6; for (let n = 0, a = true, b = true; n < 8 && (a || b); n++) { b = b && h.l < D - .1 && grow(0, .6); a = a && h.w < W - .1 && grow(.6, 0); } }
-      for (const [x, z] of tilesOf(h, OUT)) blocked[idx(x, z)] = 1;
+      const tiles = tilesOf(h, OUT); for (const [x, z] of tiles) blocked[idx(x, z)] = 1;
       h.no = i; h.at = c.id; h.y = Math.max(...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => heightAt(...spotIn(h, a * h.w / 2, b * h.l / 2))))); h.door = barn ? 2.2 : Rooms.DOOR; const floor = h.y + .11;
-      const lay = (x, z) => { deck.set(key(x, z), floor); room.set(key(x, z), h); }; for (const [x, z, u, v] of tilesOf(h, OUT)) { if (Math.abs(u) < h.w / 2 - IN && Math.abs(v) < h.l / 2 - IN) blocked[idx(x, z)] = 0; if (Math.abs(u) < h.w / 2 && Math.abs(v) < h.l / 2) lay(x, z); }
+      const lay = (x, z) => { deck.set(key(x, z), floor); room.set(key(x, z), h); }; for (const [x, z, u, v] of tiles) { if (Math.abs(u) < h.w / 2 - IN && Math.abs(v) < h.l / 2 - IN) blocked[idx(x, z)] = 0; if (Math.abs(u) < h.w / 2 && Math.abs(v) < h.l / 2) lay(x, z); }
       // the way through the door, tile by tile
       const way = []; let p = null; for (let v = h.l / 2 - 1.3; v <= h.l / 2 + 1.15; v += .05) { const [x, z] = spotIn(h, 0, v).map(Math.round); if (p && p[0] === x && p[1] === z) continue; if (p && p[0] !== x && p[1] !== z) way.push([x, p[1]]); way.push([x, z]); p = [x, z]; } for (const [x, z] of way) blocked[idx(x, z)] = 0;
       const free = tilesOf(h, -.3).filter(([x, z]) => !blocked[idx(x, z)]), all = free.length, seen = () => { const s = new Set([key(...way[0])]), q = [way[0]]; while (q.length) { const [x, z] = q.pop(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(x + a, z + b); if (room.get(k) === h && !blocked[idx(x + a, z + b)] && !s.has(k)) { s.add(k); q.push([x + a, z + b]); } } } return s; };
       const n = c.homes.includes(i) ? Math.ceil(NPCS.filter(p => p.at === c.id && !p.shop).length / c.homes.length) : 1, R = h.room = Rooms.furnish(h, n, i * 3 + c.id.charCodeAt(0) + (c.id.charCodeAt(1) || 0)); h.beds = R.beds; h.who = [];
       // furniture stands in the way, but never so that part of the room is cut off
-      for (const f of R.L) { [f.x, f.z] = spotIn(h, f.u, f.v); f.ry = h.ry + f.t * Math.PI / 180; if (!f.size) continue; const s = Math.sin(f.ry), q = Math.cos(f.ry), l = tilesOf(h, 0).filter(([x, z]) => { const dx = x - f.x, dz = z - f.z; return !blocked[idx(x, z)] && Math.abs(dx * q - dz * s) < f.size[0] / 2 + .12 && Math.abs(dx * s + dz * q) < f.size[1] / 2 + .12; }), full = seen().size; if (!l.length) continue; for (const [x, z] of l) blocked[idx(x, z)] = 1; const left = seen().size; if (left < full - l.length - (h.shop || inn ? 3 : 0) || left < Math.min(4, all)) for (const [x, z] of l) blocked[idx(x, z)] = 0; }
+      for (const f of R.L) { [f.x, f.z] = spotIn(h, f.u, f.v); f.ry = h.ry + f.t * Math.PI / 180; if (!f.size) continue; const s = Math.sin(f.ry), q = Math.cos(f.ry), l = (h._tiles0 || (h._tiles0 = tilesOf(h, 0))).filter(([x, z]) => { const dx = x - f.x, dz = z - f.z; return !blocked[idx(x, z)] && Math.abs(dx * q - dz * s) < f.size[0] / 2 + .12 && Math.abs(dx * s + dz * q) < f.size[1] / 2 + .12; }), full = seen().size; if (!l.length) continue; for (const [x, z] of l) blocked[idx(x, z)] = 1; const left = seen().size; if (left < full - l.length - (h.shop || inn ? 3 : 0) || left < Math.min(4, all)) for (const [x, z] of l) blocked[idx(x, z)] = 0; }
       const ok = [...seen()].map(k => { const z = Math.round(k / 4096), x = k - z * 4096; return [x, z]; }), close = (u, v) => { const [x, z] = spotIn(h, u, v); return ok.reduce((b, t) => Math.hypot(t[0] - x, t[1] - z) < Math.hypot(b[0] - x, b[1] - z) ? t : b); }; h.in = close(0, 0); h.free = ok; h.front = R.front ? close(...R.front) : h.in;
       const e = ents.find(e => e.type === 'door' && e.at === c.id && e.no === i); e.front = h.shop ? h.front : h.in; if (R.till) { const [x, z] = spotIn(h, ...R.till); add({ type: 'till', d: c.d, at: c.id, no: i, shop: h.shop, x, z, front: h.front, reach: 1, h: 1.5, rad: .9, name: inn ? 'Bar' : undefined }).y = floor; h.keep = R.keep && spotIn(h, ...R.keep); }
       used.push([Math.round(h.x), Math.round(h.z), Math.hypot(h.w, h.l) / 2 + 1.2]); if (c.lamps) { const s = Math.sin(h.ry), q = Math.cos(h.ry), e = i % 2 ? 1 : -1; c.lamps.push([...spotIn(h, e * (h.w / 2 - .3), h.l / 2 + .9), h.ry]); }
@@ -2796,18 +2798,21 @@ const World = (() => {
   // nobody can end up on a ledge without a way down: whatever cannot be reached from the hub is closed
   { const seen = new Uint8Array(N * N), q = [idx(0, 5)]; seen[q[0]] = 1; while (q.length) { const k = q.pop(), x = k % N - HALF, z = Math.floor(k / N) - HALF; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!isBlocked(x + a, z + b)) { const o = idx(x + a, z + b); if (!seen[o]) { seen[o] = 1; q.push(o); } } } for (let k = 0; k < N * N; k++) if (!seen[k]) blocked[k] = 1; }
 
-  const inTown = (x, z) => towns.some(c => Math.abs(x - c.x) < c.r + 2 && Math.hypot(x - c.x, z - c.z) < c.r + 2) || marks.some(c => Math.abs(x - c.x) < c.r + 1 && Math.hypot(x - c.x, z - c.z) < c.r + 1);
-  const open = (x, z) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (isBlocked(x + a, z + b)) return false; return true; };       // nothing may close off a corner
+  const townGrid = new Uint8Array(N * N);
+  for (const [list, pad] of [[towns, 2], [marks, 1]]) for (const c of list) { const r = c.r + pad, x0 = Math.max(-HALF, Math.ceil(c.x - r)), x1 = Math.min(HALF - 1, Math.floor(c.x + r)), z0 = Math.max(-HALF, Math.ceil(c.z - r)), z1 = Math.min(HALF - 1, Math.floor(c.z + r)); for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) if (Math.abs(x - c.x) < r && Math.hypot(x - c.x, z - c.z) < r) townGrid[idx(x, z)] = 1; }
+  const inTown = (x, z) => inside(x, z) ? !!townGrid[idx(x, z)] : towns.some(c => Math.abs(x - c.x) < c.r + 2 && Math.hypot(x - c.x, z - c.z) < c.r + 2) || marks.some(c => Math.abs(x - c.x) < c.r + 1 && Math.hypot(x - c.x, z - c.z) < c.r + 1);
+  const open = (x, z) => { if (x <= -HALF || z <= -HALF || x >= HALF - 1 || z >= HALF - 1) { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (isBlocked(x + a, z + b)) return false; return true; } const o = idx(x, z); return !blocked[o] && !blocked[o - 1] && !blocked[o + 1] && !blocked[o - N] && !blocked[o + N] && !blocked[o - N - 1] && !blocked[o - N + 1] && !blocked[o + N - 1] && !blocked[o + N + 1]; };       // nothing may close off a corner
   const free = (x, z, gap) => open(x, z) && !inTown(x, z) && !busy(x, z, gap);
   // who already stands near a spot: looked up in squares of 16 tiles
-  const near16 = new Map(); let sorted = 0; const busy = (x, z, gap) => { for (; sorted < used.length; sorted++) { const u = used[sorted], k = Math.floor(u[0] / 16) + ',' + Math.floor(u[1] / 16); near16.has(k) ? near16.get(k).push(u) : near16.set(k, [u]); } const a = Math.floor(x / 16), b = Math.floor(z / 16); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const u of near16.get((a + i) + ',' + (b + j)) || []) if (Math.max(Math.abs(u[0] - x), Math.abs(u[1] - z)) < Math.max(gap, u[2] + 1)) return true; return false; };
+  const near16 = new Map(); let sorted = 0; const busy = (x, z, gap) => { for (; sorted < used.length; sorted++) { const u = used[sorted], k = (Math.floor(u[0] / 16) + 64) * 256 + Math.floor(u[1] / 16) + 64, l = near16.get(k); if (l) l.push(u); else near16.set(k, [u]); } const a = Math.floor(x / 16) + 64, b = Math.floor(z / 16) + 64; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const l = near16.get((a + i) * 256 + b + j); if (l) for (const u of l) if (Math.max(Math.abs(u[0] - x), Math.abs(u[1] - z)) < Math.max(gap, u[2] + 1)) return true; } return false; };
   // the free tiles of every land, for finding places to put things. The hub land is large; what a beginner needs stays in a ring around the town.
   // `by`: only the strip along the roads, so that a traveller meets something on the way
   const KIND = [...NAMES, 'D', 'near'], lot = {}, strip = {};
   { const kindOf = (x, z) => { const k = REG[idx(x, z)]; return NAMES[k] === 'N' && x > 200 && sandAt(x, z) > -.06 ? NAMES.length : k; }, count = new Uint32Array(NAMES.length + 1), roadside = new Uint32Array(NAMES.length + 1), key = new Uint8Array(N * N).fill(255); let near = 0; const hub = (x, z) => { const q = x * x + z * z; return q > 66 * 66 && q < 128 * 128; }, beside = (x, z) => { const q = roadDist(x, z); return q > 2 && q < 12; };
-    for (let z = -HALF; z < HALF; z++) for (let x = -HALF; x < HALF; x++) { const o = idx(x, z); if (blocked[o] || UG[o]) continue; const k = key[o] = kindOf(x, z); count[k]++; if (beside(x, z)) roadside[k]++; if (!k && hub(x, z)) near++; }
+    const side = new Uint8Array(N * N);
+    for (let z = -HALF; z < HALF; z++) for (let x = -HALF; x < HALF; x++) { const o = (z + HALF) * N + x + HALF; if (blocked[o] || UG[o]) continue; const k = key[o] = kindOf(x, z); count[k]++; const rd = RO[Math.min(N, z + HALF + 1) * W + Math.min(N, x + HALF + 1)] * .1; if (rd > 2 && rd < 12) { side[o] = 1; roadside[k]++; } if (!k && hub(x, z)) near++; }
     KIND.forEach((d, i) => { lot[d] = new Uint32Array(d === 'near' ? near : count[i]); if (d !== 'near') strip[d] = new Uint32Array(roadside[i]); }); const at = new Uint32Array(KIND.length), at2 = new Uint32Array(KIND.length);
-    for (let o = 0; o < N * N; o++) { const k = key[o]; if (k === 255) continue; const x = o % N - HALF, z = Math.floor(o / N) - HALF, d = KIND[k]; lot[d][at[k]++] = o; if (beside(x, z)) strip[d][at2[k]++] = o; if (!k && hub(x, z)) lot.near[at[KIND.length - 1]++] = o; } }
+    for (let o = 0; o < N * N; o++) { const k = key[o]; if (k === 255) continue; const d = KIND[k]; lot[d][at[k]++] = o; if (side[o]) strip[d][at2[k]++] = o; if (!k) { const x = o % N - HALF, z = Math.floor(o / N) - HALF; if (hub(x, z)) lot.near[at[KIND.length - 1]++] = o; } } }
   function spot(d, gap, wide, by) { const T = d === 'N' && !wide ? lot.near : by && strip[d].length > 400 ? strip[d] : lot[d]; for (let k = 0; k < 600; k++) { const o = T[Math.floor(rand() * T.length)], x = o % N - HALF, z = Math.floor(o / N) - HALF; if (free(x, z, gap) && roadDist(x, z) > 2) return [x, z]; } return null; }
   const node = (kind, t, x, z, d = TIERS[t].d) => { if (kind !== 'fish') block(x, z); return add({ type: 'node', kind, t, d, x, z, reach: kind === 'fish' ? 2 : 1, h: kind === 'tree' ? 3 : 1, rad: kind === 'tree' ? 1.2 : .9, left: 0, down: 0, s: .85 + rand() * .35, ry: rand() * TAU }); };
   const mob = (m, x, z) => add({ type: 'mob', m, x, z, hx: x, hz: z, px: x, pz: z, reach: 1, h: 1.4 * m.scale * (m.look === 'quad' ? .9 : m.look === 'tree' ? 2.4 : m.look === 'elder' ? 1.6 : 1.3), rad: .55 + .45 * m.scale, hp: 0, dead: 0 });
@@ -2930,12 +2935,12 @@ const World = (() => {
   const portals = ents.filter(e => e.type === 'portal'), hop = (a, b) => { if (a === b) return null; const from = { [a]: null }, q = [a]; while (q.length) { const k = q.shift(); for (const p of portals) if (p.zone === k && !(p.to in from)) { from[p.to] = p; if (p.to === b) { let e = p; while (e.zone !== a) e = from[e.zone]; return e; } q.push(p.to); } } return null; };
   // hidden things around the small towns, villages and places of the quests
   // things and creatures of the quests: near a place [place, dx, dz], on a castle floor ['castle', floor, u, v], in a cave ['in:cave', dx, dz], or at [x, z]
-  const spotsTaken = [], nookOf = {}, woods = ents.filter(e => e.kind === 'tree').map(e => [e.x, e.z]), near0 = ents.filter(e => /^(station|door|sign|board|till|stone|monument|portal|chest)$/.test(e.type)).map(e => [e.x, e.z]);
+  const spotsTaken = [], nookOf = {}, gridOf = l => { const m = new Map(); for (const e of l) { const k = (Math.floor(e[0] / 4) + 512) * 1024 + Math.floor(e[1] / 4) + 512, a = m.get(k); if (a) a.push(e); else m.set(k, [e]); } return (x, z, r) => { const a = Math.floor(x / 4) + 512, b = Math.floor(z / 4) + 512; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const l = m.get((a + i) * 1024 + b + j); if (l) for (const e of l) if (Math.hypot(e[0] - x, e[1] - z) < r) return true; } return false; }; }, woodsNear = gridOf(ents.filter(e => e.kind === 'tree').map(e => [e.x, e.z])), near0Near = gridOf(ents.filter(e => /^(station|door|sign|board|till|stone|monument|portal|chest)$/.test(e.type)).map(e => [e.x, e.z]));
   function nook(at) {
     let c = null, x, z; if (at[0] === 'castle' && at.length > 3) { [x, z] = siteOf.castle.floors[at[1]].h.tile(at[2], at[3]); return nearestFree(x, z); }
     if (typeof at[0] === 'number') [x, z] = at; else { const k = at[0].replace('in:', ''), Z = at[0] !== k && zones.find(Z => Z && Z.id === k); c = Z ? { x: Z.start[0], z: Z.start[1], sq: Z.start } : cityOf[k] || siteOf[k] || places[k]; if (!c) throw new Error('nook ' + at); const k2 = c.great && c === cityOf[k] ? 2.1 : 1; x = c.x + (at[1] || 0) * k2; z = c.z + (at[2] || 0) * k2; }     // the spots were written for towns half as wide
     const home = nearestFree(...(c ? c.sq || (c.ends && c.ends[0] ? c.ends : [c.x, c.z]) : [x, z])), here = zoneAt(...home); x = Math.round(x); z = Math.round(z);
-    for (let r = 0; r < 16; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const X = x + a, Z = z + b; if (isBlocked(X, Z) || !here && !open(X, Z) || room.get(key(X, Z)) || zoneAt(X, Z) !== here || spotsTaken.some(q => Math.hypot(q[0] - X, q[1] - Z) < 2) || !here && r < 12 && near0.some(e => Math.hypot(e[0] - X, e[1] - Z) < 1.6) || !here && r < 9 && woods.some(e => Math.hypot(e[0] - X, e[1] - Z) < 2.8)) continue; if (c && !path(X, Z, ...home).ok) continue; return [X, Z]; }
+    for (let r = 0; r < 16; r++) for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const X = x + a, Z = z + b; if (isBlocked(X, Z) || !here && !open(X, Z) || room.get(key(X, Z)) || zoneAt(X, Z) !== here || spotsTaken.some(q => Math.hypot(q[0] - X, q[1] - Z) < 2) || !here && r < 12 && near0Near(X, Z, 1.6) || !here && r < 9 && woodsNear(X, Z, 2.8)) continue; if (c && !path(X, Z, ...home).ok) continue; return [X, Z]; }
     return nearestFree(x, z);
   }
   for (const d of QUEST_LIST) d.steps.forEach((st, k) => {
@@ -2949,13 +2954,14 @@ const World = (() => {
   // people of the towns
   { const seen = {}, homes = {}; NPCS.forEach(n => { const c = cityOf[n.at] || siteOf[n.at], i = seen[n.at] = (seen[n.at] ?? -1) + 1, door = n.shop ? c.houses.findIndex(h => h.shop === n.shop) : c.homes[(homes[n.at] = (homes[n.at] ?? -1) + 1) % (c.homes.length || 1)], p = spotFor(c, n.sched === 'post' ? 'post' : 'home', i, door, n.look.post); npcs.push(add({ type: 'npc', d: n.d, n, i: 0, no: i, door, c, x: p.x, z: p.z, px: p.x, pz: p.z, reach: 2, h: 1.9 * (n.look.small ? .72 : 1), rad: .8, dead: 0, walk: n.road ? walkOf(n) : undefined })); }); }
   // what the kitchen needs grows and clucks just outside every village: two or three kinds each, and all the simple ones at Marrow Farm
+  const nodeGrid = new Map(), nodeAdd = e => { const k = (Math.floor(e.x / 8) + 256) * 512 + Math.floor(e.z / 8) + 256, a = nodeGrid.get(k); if (a) a.push(e); else nodeGrid.set(k, [e]); }, nodeNear = (x, z) => { const a = Math.floor(x / 8) + 256, b = Math.floor(z / 8) + 256; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const l = nodeGrid.get((a + i) * 512 + b + j); if (l) for (const e of l) if (Math.hypot(e.x - x, e.z - z) < 5) return true; } return false; }; for (const e of ents) if (e.type === 'node') nodeAdd(e);
   towns.forEach((c, n) => {
     const all = CROPS.map((_, i) => i).filter(i => CROPS[i].at.includes(c.d)), l = c.id === 'Nf' ? [0, 1, 2, 3, 4] : c.id === 'N' ? [0, 1] : [...new Set([all[n % all.length], all[(n + 1) % all.length], c.m || c.great ? all[(n + 2) % all.length] : all[n % all.length]])], dice = DICE(n * 577 + 91), home = nearestFree(...(c.sq || [c.x, c.z]));
     for (const i of l) for (let k = 0; k < 160; k++) {
       const a = dice() * TAU, r = c.r + 5 + k * .12 + dice() * 5, X = c.x + Math.cos(a) * r, Z = c.z + Math.sin(a) * r, got = [];
-      const [gx, gz] = [Math.round(X), Math.round(Z)]; if (!free(gx, gz, 3) || ents.some(e => e.type === 'node' && Math.hypot(e.x - gx, e.z - gz) < 5) || !path(gx, gz, ...home).ok) continue;
+      const [gx, gz] = [Math.round(X), Math.round(Z)]; if (!free(gx, gz, 3) || nodeNear(gx, gz) || !path(gx, gz, ...home).ok) continue;
       for (let q = 0; q < 60 && got.length < 6; q++) { const b = dice() * TAU, s = Math.sqrt(dice()) * 5, x = Math.round(X + Math.cos(b) * s), z = Math.round(Z + Math.sin(b) * s); if (free(x, z, 2) && roadDist(x, z) > 2 && !spotsTaken.some(p => Math.hypot(p[0] - x, p[1] - z) < 2.5) && got.every(p => Math.hypot(p[0] - x, p[1] - z) > 1.9)) got.push([x, z]); }
-      if (got.length < 4) continue; for (const [x, z] of got) node('crop', i, x, z, c.d); break;
+      if (got.length < 4) continue; for (const [x, z] of got) nodeAdd(node('crop', i, x, z, c.d)); break;
     }
   });
   // trodden paths in towns and villages: from every road and every door to where people meet, around whatever stands in the way
@@ -3516,7 +3522,7 @@ const Fauna = (() => {
   }
   return { pose, wings };
 })();
-</script><script src="part2.js"></script>
+</script><script>window.Music={tick(){},start(){}};</script><!-- part2.js (creature skins, 7.7 MB) loads after the first frame -->
 <script>// One continuous skin per creature, with muscles, stretched over bones. The shapes come from the sculpting tool (sculpt/) and live in SKINS.
 // make() builds the bones as groups, so beast.js, fauna.js and anim.js move them like any other body.
 const Skins = (() => {
@@ -5152,13 +5158,26 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
   function raiseSite(c) { if (c.keep) { keep = Keep.build(c); keep.lid.visible = !denOn; keep.den.visible = denOn; open3.add(keep.g); lit.push(keep.lit); far.push([keep.g, c.x, c.z, 108]); const [x, z] = c.keep.tile(0, 24), s = sized(stamp(c.name, '#ffe9b0'), 1.2); s.position.set(x, H(x, z) + 4.8, z); open3.add(s); far.push([s, x, z, 50]); const b = sized(stamp(STATIONS.bank.name)); b.position.set(0, 2.75, -5.4); keep.floors[1].add(b); return; } const g = Site.build(c); g.position.set(c.x, H(c.x, c.z), c.z); g.rotation.y = -c.a; open3.add(g); far.push([g, c.x, c.z, 105]); if (g.lit) lit.push(g.lit); if (g.spin) spin.push(...g.spin); const [x, z] = World.loc(c, 180, c.kind === 'pyramid' ? 11 : 7), s = sized(stamp(c.name, '#ffe9b0'), 1.2); s.position.set(x, H(x, z) + 4.8, z); open3.add(s); far.push([s, x, z, 50]);
     made.push({ x: c.x, z: c.z, r: 230, off() { drop(g); drop(s, 0); forget(far, f => f[0] === g || f[0] === s); if (g.lit) forget(lit, o => o === g.lit); if (g.spin) forget(spin, o => g.spin.includes(o)); siteQ.push(c); } }); }
   // what is near is made now, what is a little further one piece per frame
+  // Budgeted building: nearest land first, then towns/sites, grass last.
+  // The first frame shows the ground under the player at once and the rest
+  // fills in over the next frames without a long freeze. `all` (teleport /
+  // entering the castle) still builds everything nearby synchronously.
   function raiseNear(x, z, all) {
-    const close = (l, X, Z, r, f, n = 1) => { const q = l.map(e => [Math.hypot(X(e) - x, Z(e) - z), e]).filter(e => e[0] < r).sort((a, b) => a[0] - b[0]).slice(0, all ? 999 : n).map(e => e[1]); q.forEach(f); return q.length ? l.filter(e => !q.includes(e)) : l; };
-    if (World.zoneAt(x, z)) return; if (frame.n++ % 4 && !all) return;
+    if (World.zoneAt(x, z)) return;
+    frame.n++;
+    const deadline = performance.now() + (all ? 1e9 : touch ? 7 : 11);
+    const near = (l, X, Z, r) => { const q = []; for (const e of l) { const dx = X(e) - x, dz = Z(e) - z, d = dx * dx + dz * dz; if (d < r * r) q.push([d, e]); } q.sort((a, b) => a[0] - b[0]); return q; };
+    const run = (l, X, Z, r, f, min) => { const q = near(l, X, Z, r); if (!q.length) return l; const done = new Set(); let n = 0; for (const [, e] of q) { if (n >= min && performance.now() > deadline) break; f(e); done.add(e); n++; } return l.filter(e => !done.has(e)); };
     if (frame.n % 40 < 4 || all) for (let i = made.length; i--;) { const o = made[i]; if (Math.max(Math.abs(o.x - x), Math.abs(o.z - z)) > o.r) { made.splice(i, 1); o.off(); } }
-    landQ = close(landQ, e => e[2], e => e[3], touch ? 100 : 124, raiseLand, 3); { const c = all ? null : townQ.filter(c => c.part && Math.hypot(c.x - x, c.z - z) < 150).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c || !Town.warm(c)) townQ = close(townQ, c => c.x, c => c.z, 112, raise); } siteQ = close(siteQ, c => c.x, c => c.z, 125, raiseSite);
-    const q = grassQ.map((e, i) => [Math.hypot((e[0] + .5) * CELL - x, (e[1] + .5) * CELL - z), i]).filter(e => e[0] < 112).sort((a, b) => a[0] - b[0]).slice(0, all ? 99 : 1); for (const [, i] of q.sort((a, b) => b[1] - a[1])) grass(grassQ.splice(i, 1)[0]);
+    landQ = run(landQ, e => e[2], e => e[3], touch ? 100 : 124, raiseLand, all ? 999 : 6);
+    { const c = all ? null : townQ.filter(c => c.part && Math.hypot(c.x - x, c.z - z) < 150).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0]; if (!c || !Town.warm(c)) townQ = run(townQ, c => c.x, c => c.z, 112, raise, 1); }
+    siteQ = run(siteQ, c => c.x, c => c.z, 125, raiseSite, 1);
+    if (all || performance.now() < deadline) { const q = near(grassQ, e => (e[0] + .5) * CELL, e => (e[1] + .5) * CELL, 112); const done = new Set(); let n = 0; for (const [, e] of q) { if (n >= 1 && performance.now() > deadline) break; grass(e); done.add(e); n++; } if (done.size) grassQ = grassQ.filter(e => !done.has(e)); }
   }
+  // Creature skins (part2.js) arrive after the first frame: drop the loose
+  // placeholder bodies so they are rebuilt with their real skins, one per
+  // frame as usual. The player model is rebuilt on the next draw.
+  function reskin() { plKey = ''; for (const e of movers) if (e.a) { discard(e.a); e.a = null; } for (const e of players) e.worn = null; }
   // fences around meadows and yards, with an opening on one side
   for (const f of World.fences) { const A = []; for (const [x, z, ry] of f.posts) A.push([Town.once('fence', () => Town.fence), x, H(x, z), z, ry]); const m = new THREE.Mesh(Town.join(A), Models.MAT); m.castShadow = m.receiveShadow = true; open3.add(m); far.push([m, f.x, f.z, 90]); }
   for (const l of World.lairs) { const c = l.id === 'dragon' ? null : TIERS[TIER_OF[l.d]].col, P = [], y = H(l.x, l.z); for (let i = 0; i < 10; i++) { const a = i * .628 + .3; P.push(Models.spike(i % 2 ? '#4a4450' : c || TIERS[1 + i % 8].col, Math.sin(a) * l.r, Math.cos(a) * l.r, i % 2 ? 2.2 : 1.5, i % 2 ? .5 : .28, .1, i % 2 ? 'rock' : 'crystal')); } const m = Models.mesh(P); m.position.set(l.x, y, l.z); open3.add(m); far.push([m, l.x, l.z, 80]); }
@@ -5329,7 +5348,7 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     const hr = view.face ? 12 : hourOf(Date.now()), day = Math.max(0, Math.min(1, hr < 12 ? (hr - 4.5) / 3 : (21 - hr) / 3.5)), dusk = Math.max(0, 1 - Math.abs(day - .45) * 2.4), L = LOOK[World.sandAt(P.x, P.z) > 0 ? 'D' : P.region]; night.value = 1 - day;
     lk.sky.set(L[2]).multiplyScalar(.2 + day * .8); lk.sky.lerp(lk.warm, dusk * .35); lk.sky.b += (1 - day) * .1; lk.sun.set(L[3]).lerp(lk.moon, (1 - day) * .8).lerp(lk.warm, dusk * .5); const kk = frame.on ? Math.min(1, dt * 1.5) : 1; frame.on = 1;
     if ((!cave || cave.sky) && torches[0].intensity) { torches.forEach(l => { l.intensity = 0; }); scene.background = sky; scene.fog.near = touch ? 26 : 34; scene.fog.far = touch ? 78 : 104; } sky.lerp(lk.sky, kk); scene.fog.color.copy(sky); sun.color.lerp(lk.sun, kk); sun.intensity = .42 + day * .36; hemi.intensity = .5 + day * .14; lantern.intensity = Math.max(inside ? .4 : 0, (1 - day) * .75); lantern.position.set(P.x, y + 2.6, P.z); hemi.color.set('#cfe0f2').lerp(lk.moon, (1 - day) * .5); for (const w of lit) w.visible = day < .55;
-    sun.position.set(view.x + 14, view.y + 26, view.z + 10); sun.target.position.set(view.x, view.y, view.z); { const far = Math.hypot(P.x - (frame.x ?? 1e6), P.z - (frame.z ?? 1e6)) > 40; raiseNear(P.x - off.x, P.z - off.z, far); frame.x = P.x; frame.z = P.z; } const zk = World.zoneAt(P.x, P.z); if (zk !== (cave ? cave.k : 0)) enter(zk); if (cave && !cave.sky) underground(P, y, T); if (keep) indoors(P, T, day);
+    sun.position.set(view.x + 14, view.y + 26, view.z + 10); sun.target.position.set(view.x, view.y, view.z); { const far = frame.x !== undefined && Math.hypot(P.x - frame.x, P.z - frame.z) > 40; raiseNear(P.x - off.x, P.z - off.z, far); frame.x = P.x; frame.z = P.z; } const zk = World.zoneAt(P.x, P.z); if (zk !== (cave ? cave.k : 0)) enter(zk); if (cave && !cave.sky) underground(P, y, T); if (keep) indoors(P, T, day);
     // the feet go to the right distance from the work, within a step of where the player is
     const st = P.stand, want = st && P.act !== 'walk' ? [st[0] - P.x, st[1] - P.z] : [0, 0], q0 = Math.min(1, dt * 7), wl = Math.hypot(...want), cap = wl > 1.4 ? 1.4 / wl : 1; pl.off = pl.off || [0, 0]; pl.off = pl.off.map((v, i) => v + (want[i] * cap - v) * q0);
     const X = P.x + pl.off[0], Z = P.z + pl.off[1]; if (P.flinch) { P.flinch = 0; pl.flinch = 1; } pl.root.position.set(X, H(X, Z), Z); pl.yaw = turn(pl.yaw, P.yaw, Math.min(1, dt * 12)); pl.root.rotation.y = pl.yaw; const B = P.beat || {}; pose(pl, P.act, dt, { ...B, swing: B.pre == null ? P.swing : 0, water: floatAt(pl, X, Z, B.fish) }, T); stepNodes(dt);
@@ -5358,7 +5377,7 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     R.render(scene, cam);
   }
   frame.n = 0;
-  return { portrait, scene, cam, add: o => scene.add(o), den: on => { if (keep) { keep.lid.visible = !on; keep.den.visible = on; } denOn = on; }, oddLight: on => { oddOn = on; }, thing, flying, players, dropPlayer, raiseNear, zones, cv, view, map, quality, size, player, nodeDown, nodeHit, fell, setMark, burst, pick, project, frame, touch, info: () => R.info.render };
+  return { portrait, reskin, scene, cam, add: o => scene.add(o), den: on => { if (keep) { keep.lid.visible = !on; keep.den.visible = on; } denOn = on; }, oddLight: on => { oddOn = on; }, thing, flying, players, dropPlayer, raiseNear, zones, cv, view, map, quality, size, player, nodeDown, nodeHit, fell, setMark, burst, pick, project, frame, touch, info: () => R.info.render };
 })();
 </script><script>// Small synthesised sound effects, no audio files.
 const Sound = (() => {
@@ -5370,7 +5389,7 @@ const Sound = (() => {
   function note(f) { if (!ac || ac.state !== 'running' || !Play.S.opt.sound) return; const o = ac.createOscillator(), a = ac.createGain(), s = ac.currentTime; o.type = 'triangle'; o.frequency.value = f; a.gain.setValueAtTime(.001, s); a.gain.exponentialRampToValueAtTime(.22, s + .02); a.gain.exponentialRampToValueAtTime(.001, s + .6); o.connect(a).connect(ac.destination); o.start(s); o.stop(s + .65); }
   return { play, wake, note };
 })();
-</script><script src="part3.js"></script><script>// Conversations and quest texts. Decides what somebody has to say; ui.js draws it.
+</script><!-- part3.js (music, 22 MB) loads after the first frame --><script>// Conversations and quest texts. Decides what somebody has to say; ui.js draws it.
 const Talk = (() => {
   const steps = (S, id) => questDef(id).steps[S.q[id][0]];
   // quest business this person has with the player right now, most important first
@@ -6208,6 +6227,7 @@ const UI = (() => {
     map: S => `<h2>World map</h2>${bigMap()}<p class="btns">${btn('atlas', 'Unfold the map')}</p>${legend}`,
     opts: S => `<h2>Options</h2><label><input type="checkbox" id="o-sound" data-opt="sound" ${S.opt.sound ? 'checked' : ''}> Sound effects</label><label>Music <input type="range" id="o-music" data-opt="music" min="0" max="100" step="5" value="${S.opt.music}" aria-label="Music volume"></label><label><input type="checkbox" id="o-gear" data-opt="autogear" ${S.opt.autogear ? 'checked' : ''}> Equip better gear right away</label><label>Graphics <select id="o-gfx" data-opt="gfx">${[['auto', 'Automatic'], ['high', 'High'], ['low', 'Low']].map(([k, n]) => `<option value="${k}" ${S.opt.gfx === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <h3>Saving</h3><p class="note">${(Net.server ? { ok: 'Saved online. Use “Play on another device” to play the same character on your phone and PC.', zoeken: 'Connecting…', fout: 'The server cannot be reached right now. Your progress is safe on this device.' } : 0)[Play.Cloud.state] || { ok: 'Saved to your account. You play the same character on your phone and PC.', zoeken: 'Connecting to your account…', geen: 'Saved in this app. To bring over a character from somewhere else, copy the save code there and load it here.', fout: 'Your account cannot be reached right now. Your progress is safe on this device.' }[Play.Cloud.state]}</p><p class="btns">${btn('export', 'Copy save code')}${btn('import', 'Load save code')}${btn('wipe', 'Start over', true, 'red')}</p>
+      ${window.ShardsUpdate && ShardsUpdate.available ? `<h3>App</h3><p class="note">Shards Idle ${ShardsUpdate.versionName}</p><p class="btns">${btn('checkupdate', 'Check for updates')}</p>` : ''}
       ${Net.state === 'none' ? '' : `<h3>Together</h3><p class="btns">${btn('players', 'Players')}${btn('ge', 'Grand Exchange')}${Net.server ? btn('link', 'Play on another device') : ''}</p>`}<h3>Your character</h3><p class="btns">${btn('who', 'Name and looks')}</p><h3>Controls</h3><p class="btns">${btn('tutorial', 'Play the tutorial')}</p><p class="note">Tap to walk or to do something. Hold (PC: right-click) for more choices. Drag to turn the camera, pinch or scroll to zoom. On PC you can also walk with WASD.</p>`,
   };
   function bestGear(S, k) { for (let t = ladder(k).length - 1; t > (S.gear[GEAR[k].slot] ?? -1); t--) if (Core.have(S, k + t) && Core.canEquip(S, k + t)) return k + t; return null; }
@@ -6397,7 +6417,7 @@ const UI = (() => {
     item: (id, f) => openWin('item', id, f), equip: id => { if (Core.equip(Play.S, id)) { say('Equipped: ' + itemName(id) + '.', 'good'); close(); } }, kchip: k => { kchip = k; }, lchip: k => { lchip = k; }, hand: id => Stove.open(id), stovehit: () => Stove.hit(), pantry: d => openWin('pantry', d), book: () => { if (small()) tab = null; openWin('book'); }, cast: id => { Play.cast(id); }, gild: id => { if (Play.gild(id)) close(); }, off: sl => { Core.unequip(Play.S, sl); }, slot: id => { const l = Play.S.slots, i = l.indexOf(id), f = l.indexOf(null); if (i >= 0) l[i] = null; else if (f >= 0) l[f] = id; }, eat: id => { const S = Play.S; if (!id.startsWith('food')) { const h = Core.dine(S, id); if (h) { Sound.play('eat'); splat('+' + h, Play.P.x, World.heightAt(Play.P.x, Play.P.z) + 2, Play.P.z, 'heal'); const t = parseItem(id)[1], fine = id.startsWith('fine'); say(`${itemName(id)}: ${effectText(t, fine)}, for ${MEAL_TIME[fine ? 1 : 0] / 60} minutes.`, 'good'); } return close(); } if (Core.have(S, id)) { Core.take(S, id, 1); S.hp = Math.min(Core.maxHp(S), S.hp + foodHeal(parseItem(id)[1])); Sound.play('eat'); } if (!Core.have(S, id)) close(); }, drink: id => { Core.drink(Play.S, id); say('You feel sharper. More XP for 10 minutes.', 'good'); close(); },
     take: (id, n) => { Core.withdraw(Play.S, id, +n); openWin('bank'); }, deposit: () => Core.deposit(Play.S), food: () => { const S = Play.S; let f; for (let i = 0; i < 10 && (f = Core.bestFood(S, 'bank')) && Core.withdraw(S, f); i++); },
     buyfood: () => { if (Core.buyFood(Play.S)) Sound.play('coin'); }, bagup: () => Core.buyBag(Play.S), buy: (k, at, id, n) => { if (Core.buy(Play.S, k, at, id, +n)) { Sound.play('coin'); say('Bought: ' + itemName(id) + '.', 'good'); } }, mapin: () => Atlas.by(1.7), mapout: () => Atlas.by(1 / 1.7), mapme: () => Atlas.me(), mapall: () => Atlas.all(), mapwalk: () => { const q = Atlas.spot; Play.walk(q.x, q.z); start(); close(); }, maptravel: () => { Play.travel(Atlas.at.way); start(); close(); }, atlas: (x, z) => { if (small()) tab = null; openWin('atlas'); Atlas.open(x === undefined ? undefined : +x, z === undefined ? undefined : +z); }, sell: (id, n, shop) => { if (Core.sell(Play.S, id, +n, shop)) Sound.play('coin'); }, bless: d => { const ev = {}; if (Core.blessUp(Play.S, d, ev)) { event(ev, Play.S); Render.burst(0, 4, 0, TIERS[TIER_OF[d]].col, 40, 5); Sound.play('level'); } }, travel: d => { Play.travel(d); close(); }, beasts: d => { dom = d; $('#panel').scrollTop = 0; }, open: k => open(k), close: () => close(),
-    export: () => { const c = Play.code(); (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => say('Save code copied.', 'good'), () => { openWin('import'); $('#code').value = c; say('Copy the code from the text box.'); }); }, import: () => openWin('import'), doimport: () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#code').value.trim())))); o.t = Date.now(); Play.load(o); Play.save(true); close(); say('Save code loaded.', 'good'); } catch (e) { say('This save code is not valid.', 'bad'); } }, wipe: () => openWin('wipe'), dowipe: () => { Play.wipe(); close(); },
+    checkupdate: () => { if (window.ShardsUpdate) ShardsUpdate.check(true); }, export: () => { const c = Play.code(); (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => say('Save code copied.', 'good'), () => { openWin('import'); $('#code').value = c; say('Copy the code from the text box.'); }); }, import: () => openWin('import'), doimport: () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($('#code').value.trim())))); o.t = Date.now(); Play.load(o); Play.save(true); close(); say('Save code loaded.', 'good'); } catch (e) { say('This save code is not valid.', 'bad'); } }, wipe: () => openWin('wipe'), dowipe: () => { Play.wipe(); close(); },
   };
   const start = () => { Sound.wake(); if (small()) tab = null; };
   addEventListener('pointerdown', e => { down = !!e.target.closest('#panel,#win'); Sound.wake(); }, true); addEventListener('pointerup', () => setTimeout(() => down = false, 50), true); addEventListener('pointercancel', () => down = false, true);
@@ -7407,9 +7427,102 @@ if (typeof module !== 'undefined') module.exports = MarketCore;
   window.ShardsSyncUI = { open: open, close: close };
 })();
 </script>
+<script>
+// In-app updates for the Android (sideload) build of Shards Idle.
+// Same pattern as Mijn Geldplan: the app quietly checks version.json in the
+// public becastarmedia/shardsidle-updates repo; a newer version shows a
+// notice with release notes and an "Update now" button. The native bridge
+// downloads the APK only from that repo's GitHub releases and only installs
+// it when the SHA-256 matches; Android itself asks for confirmation.
+// On the website (no bridge) and in the Play build (bridge reports
+// updatesEnabled() === false) this does nothing: the website is always the
+// newest version, and Play updates go through Google Play.
+const ShardsUpdate = (() => {
+  const VERSION_URL = 'https://raw.githubusercontent.com/becastarmedia/shardsidle-updates/main/version.json';
+  const bridge = () => window.ShardsApp || null;
+  const enabled = () => { try { const b = bridge(); return !!(b && b.updatesEnabled && b.updatesEnabled()); } catch (e) { return false; } };
+  const versionCode = () => { try { return bridge().getVersionCode(); } catch (e) { return 0; } };
+  const versionName = () => { try { return bridge().getVersionName(); } catch (e) { return ''; } };
+  let latest = null, box = null, busy = false;
+
+  function hide() { if (box) { box.remove(); box = null; } }
+  function show(html) {
+    hide();
+    box = document.createElement('div');
+    box.id = 'shards-update';
+    box.setAttribute('role', 'dialog');
+    box.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:90;width:min(380px,calc(100vw - 32px));background:var(--pan,#1b1e34);border:2px solid var(--gold,#f2c14a);border-radius:10px;padding:16px;box-shadow:0 10px 34px #000a;color:var(--ink,#f4efe6)';
+    box.innerHTML = html;
+    document.body.append(box);
+    return box;
+  }
+  const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function offer(info) {
+    latest = info;
+    const el = show(`<h2 style="margin:0 0 6px;font-size:19px">Update available: ${esc(info.version)}</h2>
+      <p style="margin:0 0 8px;color:var(--mut,#aeb4c8)">${esc(info.notes || 'A new version of Shards Idle is ready.')}</p>
+      <p class="note" data-up-status style="margin:0 0 10px"></p>
+      <p class="btns" style="display:flex;gap:8px;margin:0">
+        <button class="b gold" data-up-now>Update now</button>
+        <button class="b" data-up-later>Later</button>
+      </p>`);
+    el.querySelector('[data-up-later]').onclick = hide;
+    el.querySelector('[data-up-now]').onclick = () => {
+      if (busy) return; busy = true;
+      el.querySelector('[data-up-status]').textContent = 'Downloading…';
+      try { bridge().downloadAndInstallUpdate(info.url, info.version, info.sha256); }
+      catch (e) { busy = false; el.querySelector('[data-up-status]').textContent = 'The update could not be started.'; }
+    };
+  }
+
+  // Progress from the native bridge: downloading (percent), permission,
+  // installing, or error with a message.
+  window.__shardsUpdateProgress = p => {
+    if (!box) return;
+    const st = box.querySelector('[data-up-status]');
+    if (!st) return;
+    if (p.status === 'downloading') st.textContent = 'Downloading… ' + (p.percent || 0) + '%';
+    else if (p.status === 'permission') { busy = false; st.textContent = 'Allow Shards Idle to install apps in the Android settings, then tap Update now again.'; }
+    else if (p.status === 'installing') st.textContent = 'Opening the installer… Android will ask you to confirm.';
+    else if (p.status === 'error') { busy = false; st.textContent = p.message || 'The update failed. Try again later.'; }
+  };
+
+  async function check(manual) {
+    if (!enabled()) { if (manual) show('<h2 style="margin:0 0 6px;font-size:19px">Updates</h2><p style="margin:0 0 10px;color:var(--mut,#aeb4c8)">This build updates through Google Play.</p><p class="btns" style="margin:0"><button class="b" onclick="this.closest(\'#shards-update\').remove()">Close</button></p>'); return; }
+    try {
+      const r = await fetch(VERSION_URL, { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const data = await r.json();
+      const info = data && data.android;
+      if (info && info.versionCode > versionCode() && info.url && info.sha256) { offer(info); return; }
+      if (manual) show(`<h2 style="margin:0 0 6px;font-size:19px">You are up to date</h2><p style="margin:0 0 10px;color:var(--mut,#aeb4c8)">Shards Idle ${esc(versionName())} is the newest version.</p><p class="btns" style="margin:0"><button class="b" onclick="this.closest('#shards-update').remove()">Close</button></p>`);
+    } catch (e) {
+      // No internet or no version file yet: stay quiet unless asked by hand.
+      if (manual) show('<h2 style="margin:0 0 6px;font-size:19px">Could not check</h2><p style="margin:0 0 10px;color:var(--mut,#aeb4c8)">The update check failed. Check your internet and try again.</p><p class="btns" style="margin:0"><button class="b" onclick="this.closest(\'#shards-update\').remove()">Close</button></p>');
+    }
+  }
+
+  return { check, get available() { return enabled(); }, get versionName() { return versionName(); } };
+})();
+window.ShardsUpdate = ShardsUpdate;
+</script>
 <script>{
   const l = document.getElementById('load');
-  const go = () => { try { Play.start(); Music.start(); const wait = Math.max(0, 1800 - performance.now()); setTimeout(() => l.classList.add('gone'), wait); setTimeout(() => l.remove(), wait + 700); } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; } };
+  const lazy = (src, done) => { const el = document.createElement('script'); el.src = src; el.onload = done; el.onerror = done; document.body.append(el); };
+  const later = f => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 2500 }) : setTimeout(f, 350));
+  const go = () => {
+    try {
+      Play.start();
+      // Instant: no artificial wait, no font wait. The load screen goes as
+      // soon as the first frames are on screen; skins and music (30 MB
+      // together) stream in afterwards without blocking play.
+      requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('gone'); setTimeout(() => l.remove(), 700); }));
+      later(() => lazy('part2.js', () => { try { Render.reskin(); } catch (e) { } later(() => lazy('part3.js', () => { try { Music.start(); } catch (e) { } })); }));
+      // Quiet update check (Android sideload build only; no-op elsewhere).
+      setTimeout(() => { try { ShardsUpdate.check(false); } catch (e) { } }, 4000);
+    } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; }
+  };
   if (typeof Play === 'undefined') document.getElementById('lt').textContent = 'The game could not load. Your browser needs WebGL (3D). Reload the page or try another browser.';
-  else Promise.race([document.fonts ? document.fonts.ready : 0, new Promise(r => setTimeout(r, 1500))]).then(go);
+  else go();
 }</script><script>window.appBack = () => { if (!Play.S.made) return false; const el = id => document.getElementById(id); if (!el('talk').hidden) { UI.hush(); return true; } if (UI.isOpen() || !el('menu').hidden) { UI.close(); return true; } if (innerWidth <= 760 && !el('panel').hidden) { document.querySelector('#tabs .on').click(); return true; } return false; };</script></body></html>
