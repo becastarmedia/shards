@@ -149,9 +149,10 @@ const UI = (() => {
     if (goalAt) for (const [w, col] of [[5, '#2a1608'], [2.5, '#ffd23a']]) { g.lineWidth = w * u; g.strokeStyle = col; g.beginPath(); g.arc(X(World.above(goalAt.x, goalAt.z)[0]), Z(World.above(goalAt.x, goalAt.z)[1]), 11 * u, 0, 7); g.stroke(); }
     dia(...World.above(Play.P.x, Play.P.z), 7.5, '#d8281a');
   }
+  const unroll = (g, w, h, u) => { g.fillStyle = '#4a2f18'; g.font = `${18 * u}px "IM Fell English",Georgia,serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Unrolling the map…', w / 2, h / 2); };
   function paintMap() {
-    if (!chart) { chart = 'wait'; Promise.race([Promise.all(['20px "IM Fell English"', 'italic 20px "IM Fell English"', '20px "IM Fell English SC"', '20px UnifrakturCook'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2500))]).catch(() => 0).then(() => { chart = sheet() || 'wait'; paintMap(); }); }
-    for (const c of document.querySelectorAll('.wm')) { const g = c.getContext('2d'), k = c.width / World.N, X = v => (v + World.HALF) * k; if (chart === 'wait') { g.fillStyle = '#e4cb98'; g.fillRect(0, 0, c.width, c.width); continue; } g.imageSmoothingQuality = 'high'; g.drawImage(chart, 0, 0, c.width, c.width); marks(g, X, X, 1.6); }
+    if (!MapArt.ok && !chart) MapArt.start(paintMap, () => { chart = 'wait'; Promise.race([Promise.all(['20px "IM Fell English"', 'italic 20px "IM Fell English"', '20px "IM Fell English SC"', '20px UnifrakturCook'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2500))]).catch(() => 0).then(() => { chart = sheet(); if (!chart) setTimeout(() => paintMap(), 4000); else paintMap(); }); });
+    for (const c of document.querySelectorAll('.wm')) { const g = c.getContext('2d'), k = c.width / World.N, X = v => (v + World.HALF) * k; const pic = MapArt.base || chart; if (!pic || pic === 'wait') { g.fillStyle = '#e4cb98'; g.fillRect(0, 0, c.width, c.width); unroll(g, c.width, c.width, 2); continue; } g.imageSmoothingQuality = 'high'; g.drawImage(pic, 0, 0, c.width, c.width); marks(g, X, X, 1.6); }
     if (win && win[0] === 'atlas') Atlas.paint();
   }
   // The unfolded map: drag to move it, pinch or scroll to zoom where your fingers are, tap to choose a place. Only the choice makes you walk.
@@ -163,10 +164,11 @@ const UI = (() => {
     // buttons move the map in a short glide, fingers move it directly
     function to(nk, nx, nz) { cancelAnimationFrame(glide); const a = [k, cx, cz], t0 = performance.now(); const step = now => { const q = cl((now - t0) / 220, 0, 1), e = q * (2 - q); k = a[0] * Math.pow(nk / a[0], e); cx = a[1] + (nx - a[1]) * e; cz = a[2] + (nz - a[2]) * e; hold(); paint(); if (q < 1) glide = requestAnimationFrame(step); }; glide = requestAnimationFrame(step); }
     function size() { const b = cv.getBoundingClientRect(); W = b.width; H = b.height; dpr = Math.min(2.5, devicePixelRatio || 1); cv.width = W * dpr; cv.height = H * dpr; }
+    let due = 0; const soon = () => { if (!due) due = requestAnimationFrame(() => { due = 0; paint(); }); };
     function paint() {
       if (!cv || !cv.isConnected) return; const b = cv.getBoundingClientRect(); if (Math.abs(b.width - W) > 1 || Math.abs(b.height - H) > 1) { size(); hold(); }
-      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#b89a62'; g.fillRect(0, 0, W, H); const X = x => (x - cx) * k + W / 2, Z = z => (z - cz) * k + H / 2; if (!chart || chart === 'wait') return;
-      const q = chart.width / World.N, x0 = Math.max(-World.HALF, toX(0)), z0 = Math.max(-World.HALF, toZ(0)), x1 = Math.min(World.HALF, toX(W)), z1 = Math.min(World.HALF, toZ(H)); g.imageSmoothingQuality = 'high'; g.drawImage(chart, (x0 + World.HALF) * q, (z0 + World.HALF) * q, (x1 - x0) * q, (z1 - z0) * q, X(x0), Z(z0), (x1 - x0) * k, (z1 - z0) * k);
+      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#b89a62'; g.fillRect(0, 0, W, H); const X = x => (x - cx) * k + W / 2, Z = z => (z - cz) * k + H / 2; if (MapArt.ok) MapArt.paint(g, X, Z, k, dpr, W, H, soon); else if (!chart || chart === 'wait') return unroll(g, W, H, 1); else {
+      const q = chart.width / World.N, x0 = Math.max(-World.HALF, toX(0)), z0 = Math.max(-World.HALF, toZ(0)), x1 = Math.min(World.HALF, toX(W)), z1 = Math.min(World.HALF, toZ(H)); g.imageSmoothingQuality = 'high'; g.drawImage(chart, (x0 + World.HALF) * q, (z0 + World.HALF) * q, (x1 - x0) * q, (z1 - z0) * q, X(x0), Z(z0), (x1 - x0) * k, (z1 - z0) * k); }
       marks(g, X, Z, cl(.45 + k * .35, .6, 1.2)); if (spot) { const x = X(spot.x), z = Z(spot.z); g.lineWidth = 3; g.strokeStyle = '#2a1608'; g.beginPath(); g.moveTo(x, z); g.lineTo(x, z - 26); g.stroke(); g.fillStyle = '#d8281a'; g.beginPath(); g.moveTo(x, z - 28); g.lineTo(x + 17, z - 21); g.lineTo(x, z - 14); g.closePath(); g.fill(); g.lineWidth = 1.5; g.stroke(); }
     }
     function choose(px, py) {
