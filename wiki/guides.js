@@ -105,6 +105,8 @@ Press Enter, or the chat button, and what you say appears above your head. Tap a
 Up to four players can form a party, with extra XP, shared enemies and a dungeon of their own. See [[Party guide]].
 ## Working side by side
 Chop, mine, fish, forage or craft next to somebody who does the same, and you both go 10% faster, or 20% with two others.
+## The feast
+On Saturdays there is [[Shardfest]], with games, crackers and a piñata you break together.
 ## Duels
 At [[The Duel Arena]] you can fight each other. Nobody loses anything.
 ## Trading
@@ -276,6 +278,40 @@ People do not agree on what should happen with the shards.
 {{factions}}
 ## What nobody knows
 Who or what broke the Prismheart. What the Prism Dragon really is. And there are a few things in the old castle that we leave for you to find.`],
+'shardfest': ['Shardfest', 'Guides', `Every **Saturday from 10:00 to 21:00** the green north of [[Riftgate]] turns into a fair, with games, crackers, cake and fireworks. The times are those of the Netherlands, the same for everybody.
+{{festpic}}
+## The games
+{{festgames}}
+| Game | What to do | Tickets |
+| Ring the Bell | Hit when the light is on the gold, three times. It gets quicker every time | 3 to 20 |
+| Goblin Barrels | Tap the goblins for 30 seconds. Gold ones count three times. Hitting the cat costs 3 points | Up to 18 |
+| Lantern Run | Pass 14 lights around the green within 46 seconds | Up to 20 |
+| The Piñata | Hit it until it breaks, alone or together | 8 to 12, and 1 for each sweet you pick up |
+A new piñata goes up **every quarter of an hour** and hangs there for four minutes. You can play the other games as often as you like.
+## Crackers
+You get a party cracker the first time you finish each game on a day, and for every piñata you help to break. There is a limit of **8 on one Saturday**. Pull one under Gear, Treasures, Party. To share one, tap a player and pull it together: the other player gets 3 tickets.
+There is always something in it: coins, tickets, fireworks or something to wear.
+## Party hats
+{{festparty}}
+One cracker in a hundred holds a **paper party hat**. There are eight colours, one for each domain, and one in ten of those hats is the **Prism Party Hat**. You cannot buy or trade them, so a player with a paper hat was really lucky.
+## The prize stall
+{{festhats}}
+{{festprizes}}
+What you buy is yours for good. It is only for looks: it does not make you stronger. You can wear one hat and hold one thing on a string.
+## Cake and fireworks
+- A slice of the feast cake fills your health. You may have three.
+- Light your own fireworks from the party bag, anywhere you like. Everybody near you sees them.
+- The feast has fireworks of its own: at the opening, every quarter of an hour from 17:30, and a big finale at **20:57**.
+{{festnight}}
+## Building the feast
+| When | What happens |
+| Friday, 14:00 to 18:00 | The stalls are built |
+| Saturday, 7:00 to 10:00 | Garlands and lanterns go up |
+| Saturday, 21:00 to 22:30 | They come down again |
+| Sunday, 9:00 to 12:00 | The stalls are taken away |
+Talk to a helper who is at work on Friday or Saturday and offer a hand. That gives 10 tickets each, and a cracker when you have helped four of them on one day.
+## The people of the feast
+{{festpeople}}`],
 'world-clock': ['Time and days', 'World', `{{clock}}
 ## Day and night
 It is light from about 08:00 to 17:00 and dark from about 21:00 to 05:00. In between you see the sun come up or go down.
@@ -285,7 +321,7 @@ Everybody in Velmora has a daily schedule. They get up, go to work, go to the in
 Shops always sell, day and night. When the shopkeeper is away, there is an honesty box on the counter.
 ## The week
 {{week}}
-Every **Saturday** is Shardfest. Most people stop working and meet on the square. Guards and shopkeepers stay at their post.
+Every **Saturday** is [[Shardfest]], a feast with games and prizes north of [[Riftgate]]. Most people in the towns stop working that day. Guards and shopkeepers stay at their post.
 ## Things that need the right hour
 The beings in the [[Codex and lore|Codex]] show themselves twice a day, twelve hours apart, so there is always a time that suits you.
 ## Notice boards
