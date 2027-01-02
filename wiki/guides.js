@@ -16,6 +16,7 @@ Each land is made for a certain level. You can walk anywhere from the start, but
 - **Bank often.** Whatever you put in one bank comes out in all of them.
 - **Carry food.** Your character eats by itself when health runs low, as long as there is food in the bag.
 - **Wear what you like.** Under Gear, tap Change to see everything you have for that place, also lower metals, or put on a whole set at once. What you choose stays on. Pick your best piece again, and the game goes back to putting on better gear by itself.
+- **Keep your screen clear.** The round button next to the map shows or hides Players, Chat, Market and Sync. On a phone they start hidden.
 - **Use your shards.** Creatures and rocks give shards of the eight domains. At the [[Prism Altar]] they turn into bonuses that stay forever.
 - **Put it to work when you leave.** Pick something to gather, and your character goes on without you. See [[Idle guide]].
 - **Finish quests.** Some of them give an [[Effects|effect]] for your gear, or a pet.
@@ -123,7 +124,7 @@ Every player has an own valley. Go to the village gate just outside Riftgate and
 Creatures, rocks and trees are your own, so nobody can steal your kill or chop your tree. Only in a party do you fight the same creatures.`],
 'party-guide': ['Party guide', 'Guides', `A party is a group of up to **four players** who travel together. You see the health of the others on your screen, fight the same enemies, and everybody gets loot of their own.
 ## Making a party
-- Tap a player and choose **Invite to party**, or open Players and then Party.
+- Tap a player and choose **Invite to party**, or open Players and then Party. If you don't see Players, tap the round button next to the map first.
 - The other one gets a question and can say yes or no.
 - The leader has a star. Only the leader can invite others, remove somebody or start a work order. When the leader leaves, somebody else takes over.
 ## What you get
