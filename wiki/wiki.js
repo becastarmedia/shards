@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s), main = $('#main');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = n => Number(n).toLocaleString('en-GB'), uniq = a => [...new Set(a)], by = (a, k) => Object.fromEntries(a.map(x => [x[k], x]));
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '', list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1], pl = (n, w) => num(n) + ' ' + w + (n === 1 ? '' : 's');
-let D; try { const r = await fetch('wiki/data.json?v=0.51'); if (!r.ok) throw r.status; D = await r.json(); } catch (e) { main.innerHTML = '<h1>The books would not open</h1><p>The wiki could not load its data. Check your connection and load the page again.</p>'; return; }
+let D; try { const r = await fetch('wiki/data.json?v=0.52'); if (!r.ok) throw r.status; D = await r.json(); } catch (e) { main.innerHTML = '<h1>The books would not open</h1><p>The wiki could not load its data. Check your connection and load the page again.</p>'; return; }
 const I = D.items, mob = by(D.mobs, 'id'), npc = by(D.npcs, 'id'), place = by(D.places, 'id'), quest = by(D.quests, 'id'), skill = by(D.skills, 'k'), land = by(D.lands, 'd'), arm = by(D.arms, 'k'), pet = by(D.pets, 'id'), FX = D.fx || [], UQ = D.uniq || [];
 const KIND = { sword: 'melee', bow: 'bows', staff: 'magic' };
 
