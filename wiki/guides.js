@@ -100,7 +100,7 @@ You wake up at the nearest waystone you have lit, with everything you had. There
 - Bring friends, see [[Party guide]] and [[Playing together]].`],
 'multiplayer': ['Playing together', 'Guides', `Velmora is shared. Everybody you meet with a name above their head is a real player, and those with the word **Idle** are players who left their character at work.
 ## Seeing and talking
-Press Enter, or the chat button, and what you say appears above your head. Tap a player to see who it is, to trade or to visit their village. Everybody sees your real gear, your [[Pets|pet]] and your looks.
+Press Enter, or the chat button, and what you say appears above your head. On a computer there is a chat box at the bottom left, with the tabs All, Chat and Game: scroll up to read back, and click a name to see that player. Tap a player to see who it is, to trade or to visit their village. Everybody sees your real gear, your [[Pets|pet]] and your looks.
 ## In a party
 Up to four players can form a party, with extra XP, shared enemies and a dungeon of their own. See [[Party guide]].
 ## Working side by side
@@ -331,7 +331,7 @@ No.
 ## Do I lose my things when I die?
 No. You wake up at the nearest waystone you have lit, with everything.
 ## Can I play on my phone and on my computer?
-Yes. Copy the save code in Options on one device and load it on the other.
+Yes. Choose **Play on phone and computer** in Options: it gives you a code to type on the other device, and from then on it is the same character on both. You may leave both open. The device you opened last plays, and the other one waits with a button "Play here". Keep the code to yourself: whoever has it has your character.
 ## Why is gathering slower when I am away?
 That is on purpose. The game is meant to be played, and the night is a bonus. See [[Idle guide]].
 ## What is the highest level?
