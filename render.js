@@ -316,18 +316,8 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
   function project(x, y, z) { v3.set(x, y, z).project(cam); return v3.z > 1 ? null : [(v3.x + 1) / 2 * vw, (1 - v3.y) / 2 * vh]; }
 
   // hills between the camera and the player: look over them from higher up
-  // how far the camera can move back at this pitch before a house or a town wall gets in between
   let inside = null;
-  function roomFor(p, town) {
-    if (!town) return view.dist; const cp = Math.cos(p), up = Math.sin(p), sy = Math.sin(view.yaw), cw = Math.cos(view.yaw);
-    for (let q = 2; q < view.dist + 1; q += .5) {
-      const x = view.x - sy * cp * q, z = view.z - cw * cp * q, h = view.y + 1.2 + up * q - H(x, z);
-      if (town.walls.length && h < 4.2 && Math.abs(Math.hypot(x - town.x, z - town.z) - World.wallR(town, (Math.atan2(x - town.x, town.z - z) - town.a) * 57.29578)) < .9 && World.isBlocked(Math.round(x), Math.round(z))) return Math.max(3.2, q - .8);
-      if ((town.keep ? [town.keep] : town.houses).some(o => { if (o === inside) return false; const dx = x - o.x, dz = z - o.z, s = Math.sin(o.ry), c = Math.cos(o.ry), u = Math.abs(dx * c - dz * s), v = dx * s + dz * c; if (o.castle) return h < 11.5 && u < 10.6 && Math.abs(v) < 7.6 || h < 17 && Math.hypot(u - 11, Math.abs(v) - 8) < 2.9; return u < o.w / 2 + .7 && Math.abs(v) < o.l / 2 + .8 && h < (o.kind ? 5.2 : 6.6) - Math.abs(v) * .9 || o.shop && u < o.w / 2 + .5 && v > 0 && v < o.l / 2 + 1.9 && h < 3.2; })) return Math.max(3.2, q - .8);
-    }
-    return view.dist;
-  }
-  // from which height the player can be seen: hills and close walls lift the camera
+  // from which height the player can be seen: only hills lift the camera. Houses and walls never move it: they open up around you (PEEK in shape.js), so the distance stays the one you chose
   // fireworks: everybody looks up, the camera too, and a while after the last one it comes down by itself. Whoever walks, works, fights, turns the camera or has a window open is left alone
   const sky3 = { k: 0, s: 0, end: 0, off: 0, from: 0, still: 0 }; let was = null;
   function lookUp(x, y, z, show) { const t = performance.now() / 1000, d = Math.hypot(x - view.x, z - view.z); if (d > (show ? 60 : 32) || t < sky3.off) return; if (t > sky3.end + 1) { sky3.from = t; sky3.show = 0; sky3.x = x; sky3.y = y; sky3.z = z; sky3.aim = null; } if (show) sky3.show = 1; else if (!sky3.show && t - sky3.from > 10) { sky3.off = t + 15; return; } sky3.end = Math.max(sky3.end, t + 3.4); }
@@ -339,7 +329,7 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
     if (on) P.yaw = turn(P.yaw, sky3.aim, Math.min(1, dt * 3));
   }
   const nod = a => { if (sky3.s && a.head) a.head.rotation.x -= .62 * sky3.s; };
-  let camP = .6; function pitchFor(town) { let p = inside ? Math.max(.72, view.pitch) : view.pitch; const s = Math.sin(view.yaw), c = Math.cos(view.yaw), want = Math.min(6, view.dist); for (; p < 1.38; p += .08) { const u = Math.sin(p), v = Math.cos(p); let ok = true; for (let q = 1.5; q <= view.dist && ok; q += 1) if (H(view.x - s * v * q, view.z - c * v * q) > view.y + .9 + u * q) ok = false; if (ok && roomFor(p, town) >= want) break; } camP += (p - camP) * (p > camP ? .16 : .05); if (Math.abs(p - camP) < .004) camP = p; return camP; }
+  let camP = .6; function pitchFor() { let p = inside ? Math.max(.72, view.pitch) : view.pitch; const s = Math.sin(view.yaw), c = Math.cos(view.yaw); for (; p < 1.38; p += .08) { const u = Math.sin(p), v = Math.cos(p); let ok = true; for (let q = 1.5; q <= view.dist && ok; q += 1) if (H(view.x - s * v * q, view.z - c * v * q) > view.y + .9 + u * q) ok = false; if (ok) break; } camP += (p - camP) * (p > camP ? .16 : .05); if (Math.abs(p - camP) < .004) camP = p; return camP; }
   let camD = 13; const lantern = new THREE.PointLight('#ffb866', 0, 15, 1.4); scene.add(lantern);
   const lk = { sky: C(LOOK.N[2]), sun: C(LOOK.N[3]), warm: C('#f0935a'), moon: C('#8ea6e0') };
   // where the float lies, seen from the person
@@ -352,7 +342,7 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
   }
   // take the roof off the house you are in, and the walls that stand between you and the camera
   function open(h) {
-    const c = Shape.cut, p = Play.P; c.eye.value.copy(cam.position); c.who.value.set(p.x, World.heightAt(p.x, p.z) + 1.1, p.z, h || World.zoneAt(p.x, p.z) && !(cave && cave.vale) || view.at ? 0 : 1); if (!h) { c.size.value.x = 0; return; } const big = h.castle; c.edge.value.set(big ? 3.8 : .45, big ? 1.15 : .34); const s = Math.sin(h.ry), q = Math.cos(h.ry), x = -Math.sin(view.yaw), z = -Math.cos(view.yaw), u = x * q - z * s, v = x * s + z * q;
+    const c = Shape.cut, p = Play.P; c.eye.value.copy(cam.position); c.who.value.set(p.x, World.heightAt(p.x, p.z) + 1.1, p.z, h && h.castle || World.zoneAt(p.x, p.z) && !(cave && cave.vale) || view.at ? 0 : 1); if (!h) { c.size.value.x = 0; return; } const big = h.castle; c.edge.value.set(big ? 3.8 : .45, big ? 1.15 : .34); const s = Math.sin(h.ry), q = Math.cos(h.ry), x = -Math.sin(view.yaw), z = -Math.cos(view.yaw), u = x * q - z * s, v = x * s + z * q;
     c.at.value.set(h.x, h.z, s, q); c.size.value.set(h.w / 2, h.l / 2, h.y + (big ? h.floor > 2 ? 99 : 2.9 : Math.min(2.9, Town.tallOf(h.shop ? 1 : h.kind))) + .11, h.y + Town.LOW + (big ? .115 : .005)); c.side.value.set(Math.abs(u) > .3 ? Math.sign(u) : 0, Math.abs(v) > .3 ? Math.sign(v) : 0);
   }
   // the castle: only the floor you are on is drawn, and the fires near you give light
@@ -367,11 +357,9 @@ void main(){ vec3 d = normalize(p); float y = max(d.y, 0.); vec3 k = mix(c, c * 
   let drawing = false;
   function frame(P, dt, T) {
     const y = H(P.x, P.z), k = Math.min(1, dt * 9); const at = view.at || [P.x, P.z]; view.x += (at[0] - view.x) * k; view.z += (at[1] - view.z) * k; view.y += (y - view.y) * k;
-    // keep houses and town walls out of the view: come closer until nothing stands in between
     inside = World.roomAt(P.x, P.z); open(inside);
     gaze(P, dt); const hold = [view.yaw, view.pitch, view.dist], s = sky3.s; if (s) { let w = sky3.aim - view.yaw; w -= Math.round(w / 6.283185) * 6.283185; view.yaw += w * s; view.pitch += (.16 - view.pitch) * s; view.dist += (Math.max(12, Math.min(16, view.dist)) - view.dist) * s; }
-    const town = World.towns.find(c => Math.hypot(c.x - view.x, c.z - view.z) < c.r + 26) || World.marks.find(c => c.keep && Math.hypot(c.x - view.x, c.z - view.z) < 46), lift = pitchFor(town), cp = Math.cos(lift), sy = Math.sin(view.yaw), cw = Math.cos(view.yaw), up = Math.sin(lift); let D = view.dist;
-    D = roomFor(lift, town);
+    const lift = pitchFor(), cp = Math.cos(lift), sy = Math.sin(view.yaw), cw = Math.cos(view.yaw), up = Math.sin(lift), D = view.dist;
     camD += (D - camD) * Math.min(1, dt * (D < camD || view.quick > 0 ? 14 : 3)); view.quick = Math.max(0, (view.quick || 0) - dt);
     let rise = 0; if (s) { const e = Math.atan2(sky3.y - view.y - 1.2 - camD * Math.sin(lift), camD * cp + sky3.far) - cam.fov * .0058; rise = s * camD * (cp * Math.tan(Math.max(0, e)) + Math.sin(lift)); }
     const cx = view.x - sy * cp * camD, cz = view.z - cw * cp * camD, cy = Math.max(view.y + 1.2 + up * camD, H(cx, cz) + .8); view.shake = Math.max(0, (view.shake || 0) - dt * 4.5); const sh = view.shake * view.shake * .07; cam.position.set(cx, cy, cz); cam.lookAt(view.x + Math.sin(T * 71) * sh, view.y + 1.2 + (view.lift || 0) + rise + Math.sin(T * 93) * sh, view.z + Math.cos(T * 67) * sh); if (s) [view.yaw, view.pitch, view.dist] = hold;

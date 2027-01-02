@@ -157,6 +157,7 @@
     try {
       if (code) localStorage.setItem(CODE_KEY, pretty(code));
       else localStorage.removeItem(CODE_KEY);
+      localStorage.removeItem('shards-sync-seat');
       localStorage.removeItem(META_KEY);
     } catch (e) {}
   }
@@ -170,22 +171,82 @@
   // ---- retained save over the shared MQTT connection (ShardsBus raw) ----
   var listeners = [], lastRemote = undefined; // undefined = not heard yet
   var subscribedTopic = null, lastPublished = null;
+  var savesSeen = {};
   function ensureSub(code) {
     var topic = keysFor(normalize(code)).topic;
     if (subscribedTopic === topic) return topic;
-    subscribedTopic = topic;
-    window.ShardsBus.subscribeTopic(topic, function (payload) {
-      if (!payload) { lastRemote = null; return; }
-      var data = unseal(normalize(code), payload);
-      if (!data) return;
-      lastRemote = data;
-      if (lastPublished && data.t === lastPublished.t && hashStr(data.json) === lastPublished.hash) return; // our own echo
-      listeners.slice().forEach(function (cb) {
-        try { cb({ exists: true, data: function () { return data; }, metadata: {} }); } catch (e) {}
-      });
-    });
+    subscribedTopic = topic; if (savesSeen[topic]) { lastRemote = undefined; window.ShardsBus.subscribeTopic(topic, savesSeen[topic]); window.ShardsBus.again(pieces(code).top); return topic; }
+    window.ShardsBus.subscribeTopic(topic, savesSeen[topic] = direct(function (payload) {
+      if (subscribedTopic !== topic || !payload) return; var data = unseal(normalize(code), payload); if (data) arrived(data);
+    })); pieces(code);
     return topic;
   }
+  function direct(f) { f.direct = true; return f; }
+  // the newest one counts: first by seat number, then by time
+  function arrived(data) {
+    if (typeof data.json !== 'string' || !isFinite(data.t)) return; var o = lastRemote;
+    if (o && (data.n !== undefined && o.n !== undefined && data.n !== o.n ? data.n < o.n : data.t < o.t)) return;
+    var same = o && o.t === data.t && o.json === data.json; lastRemote = data; if (same || lastPublished && data.t === lastPublished.t && hashStr(data.json) === lastPublished.hash) return; // our own echo
+    listeners.slice().forEach(function (cb) { try { cb({ exists: true, data: function () { return data; }, metadata: {} }); } catch (e) { console.error(e); } });
+  }
+
+  // ---- the same save in small pieces. In practice the public broker kept our small notes (who is idle) but lost the one big save
+  // message, and then nothing was ever synced again. So the save also goes in pieces of the size that is known to stay, under the same
+  // kind of address. Two sets take turns, so a half-written set never replaces a whole one; a small cover says which set is the newest.
+  var PIECE = 900, sets = {};
+  var pieceTopic = function (code, k) { return 'shards-v1/bus/keep/' + hashStr('shards-keep-v1:' + normalize(code) + ':' + k).slice(0, 16); };
+  function pieces(code) {
+    var id = normalize(code); if (sets[id]) return sets[id]; var P = sets[id] = { got: {}, subs: {}, cover: null, turn: 0, kept: null, rev: '' }, here = function () { return subscribedTopic === keysFor(id).topic; };
+    function join() {
+      var c = P.cover; if (!c || !here()) return; var out = ''; for (var i = 0; i < c.parts; i++) { var g = P.got[c.set + i]; if (!g || g[0] !== c.rev) return; out += g[1]; } var d = unseal(id, out); if (d) { P.waiting = false; arrived(d); }
+    }
+    P.hear = function (set, n) { for (var i = 0; i < n; i++) (function (k) { if (P.subs[k]) return; P.subs[k] = 1; window.ShardsBus.subscribeTopic(pieceTopic(id, k), direct(function (t) { var m = /^([a-z0-9]{6,20})\|([\s\S]{1,2000})$/.exec(t); if (m) { P.got[k] = [m[1], m[2]]; join(); } })); })(set + i); };
+    P.top = pieceTopic(id, 'cover');
+    window.ShardsBus.subscribeTopic(P.top, direct(function (t, kept) {
+      var c = t && unseal(id, t); if (!c || !/^[ab]$/.test(c.set) || !Number.isInteger(c.parts) || c.parts < 1 || c.parts > 120 || typeof c.rev !== 'string') return;
+      if (kept && c.rev === P.rev) P.kept = true; P.cover = c; P.waiting = true; P.turn = c.set === 'a' ? 1 : 0; P.hear('a', c.parts + 1); P.hear('b', c.parts + 1); join();
+    }));
+    return P;
+  }
+  function sendPieces(code, sealed, data) {
+    var P = pieces(code), B = window.ShardsBus, wait = 6000 - (Date.now() - (P.sent || 0)); clearTimeout(P.later);
+    if (!data.end && wait > 0) { P.later = setTimeout(function () { sendPieces(code, sealed, data); }, wait); return; } P.sent = Date.now(); var set = P.turn ? 'b' : 'a', rev = Math.random().toString(36).slice(2, 12) + 'x0', l = []; for (var i = 0; i < sealed.length; i += PIECE) l.push(sealed.slice(i, i + PIECE));
+    l.forEach(function (p, i) { B.publishTopic(pieceTopic(code, set + i), rev + '|' + p, { retain: true, now: true }); }); P.turn = P.turn ? 0 : 1; P.rev = rev;
+    B.publishTopic(P.top, seal(normalize(code), { set: set, parts: l.length, rev: rev, t: data.t }), { retain: true, now: true });
+    // now and then ask it back: does it really stay there?
+    if (!P.asked || Date.now() - P.asked > 240000 || !P.kept) { P.asked = Date.now(); clearTimeout(P.check); P.check = setTimeout(function () { if (!B.connected()) return; P.kept = null; B.again(P.top); setTimeout(function () { if (P.kept === null) P.kept = false; }, 7000); }, 1500); }
+  }
+
+  // ---- who is playing. One character can only be played on one device at a time. The device that opened last, or where "Play here"
+  // was pressed last, holds the seat: a small kept note {dev, n}, where n goes up by one each time. Counting instead of comparing
+  // clocks, because two devices never agree on the time. Every save carries the n under which it was made.
+  var seatCbs = [], seatSubs = {}, seatNow; // undefined = not heard on this connection, null = nobody yet
+  var seatTopic = function (code) { return 'shards-v1/save/' + hashStr('shards-seat-topic-v1:' + normalize(code)); };
+  window.ShardsBus.onLine(function (on) { seatNow = undefined; lastRemote = undefined; for (var c in sets) { sets[c].waiting = false; sets[c].cover = null; } });
+  function seatSub(code) {
+    var topic = seatTopic(code); if (seatSubs[topic]) return topic; seatSubs[topic] = true;
+    window.ShardsBus.subscribeTopic(topic, direct(function (payload) {
+      if (normalize(getCode()) !== normalize(code)) return;
+      var d = payload && unseal(normalize(code), payload); if (!d || typeof d.dev !== 'string' || !Number.isInteger(d.n) || d.n < 0 || d.n > 1e9) return;
+      if (!d.k || d.k === 'take' || d.k === 'here' && !(seatNow && seatNow.n > d.n)) seatNow = d;
+      seatCbs.slice().forEach(function (cb) { try { cb(d); } catch (e) { console.error(e); } });
+    }));
+    return topic;
+  }
+  function until(f, ms) { return new Promise(function (res) { var t0 = Date.now(), iv = setInterval(function () { var v = f(); if (v || Date.now() - t0 > ms) { clearInterval(iv); res(v); } }, 60); }); }
+  var Seat = {
+    on: function (cb) { seatCbs.push(cb); },
+    // who holds the seat and what is the newest save, as the broker has them right now. Null when it cannot be known
+    look: function (ms) {
+      var code = getCode(); if (!code) return Promise.resolve(null); var a = ensureSub(code), b = seatSub(code), quiet = 0, B = window.ShardsBus, asked = 0, P = pieces(code);
+      return until(function () { if (!B.listening(a) || !B.listening(b)) { quiet = 0; return false; } if (!quiet) quiet = Date.now();
+        // a device that plays right now answers by itself, also when nothing was kept
+        if (!asked) { asked = 1; Seat.say({ dev: 'ask', n: 0, k: 'ask' }, false); }  if (Date.now() - quiet < 450) return false; if (seatNow !== undefined && lastRemote !== undefined && !P.waiting) return true; if (P.waiting && Date.now() - quiet < 6000) return false; return Date.now() - quiet > (lastRemote !== undefined ? 900 : 4000); }, ms || 9000)
+        .then(function (ok) { return ok ? { seat: seatNow || null, save: lastRemote || null } : null; });
+    },
+    say: function (d, keep) { var code = getCode(); return !!code && window.ShardsBus.publishTopic(seatSub(code), seal(normalize(code), d), { retain: keep, now: true }); },
+    save: function () { return lastRemote || null; }
+  };
   // The broker sends a kept save right after it confirms that we listen. With `empty` a confirmed silence of 2.5 s counts as
   // "nothing there yet" (null): needed to make a new code. Without it silence stays "unknown", so a save is never overwritten blind.
   function waitRemote(code, ms, empty) {
@@ -194,7 +255,7 @@
     return new Promise(function (resolve) {
       var done = false;
       var iv = setInterval(function () {
-        if (empty && window.ShardsBus.listening(topic) && ++quiet > 16 && lastRemote === undefined) { clearInterval(iv); if (!done) { done = true; resolve(null); } return; }
+        if (empty && window.ShardsBus.listening(topic) && Date.now() - (quiet = quiet || Date.now()) > 5000 && lastRemote === undefined) { clearInterval(iv); if (!done) { done = true; resolve(null); } return; }
         if (lastRemote !== undefined) { clearInterval(iv); if (!done) { done = true; resolve(lastRemote); } }
       }, 150);
       setTimeout(function () {
@@ -203,9 +264,10 @@
       }, ms);
     });
   }
-  function publish(code, data) {
+  function publish(code, data, done) {
     var topic = ensureSub(code);
-    window.ShardsBus.publishTopic(topic, seal(normalize(code), data), { retain: true, qos: 1 });
+    var end = data.end; delete data.end; var sealed = seal(normalize(code), data); if (end) data.end = 1; if (!window.ShardsBus.publishTopic(topic, sealed, { retain: true, now: true, done: done })) return Promise.reject(new Error('offline'));
+    sendPieces(code, sealed, data);
     lastRemote = data;
     lastPublished = { t: data.t, hash: hashStr(data.json) };
     setMeta({ t: data.t, hash: hashStr(data.json), dev: data.dev });
@@ -256,10 +318,10 @@
           });
         });
       },
-      set: function (data) {
+      set: function (data, done) {
         var code = getCode();
         if (!code) return Promise.reject(new Error('no sync code'));
-        return publish(code, data);
+        return publish(code, data, done);
       },
       onSnapshot: function (cb, errCb) {
         listeners.push(cb);
@@ -275,12 +337,13 @@
     getCode: getCode, setCode: setCode,
     status: function () {
       var code = getCode(), m = meta();
-      return { code: code, lastSyncT: m.t || 0, online: window.ShardsBus.connected() };
+      return { code: code, kept: code ? pieces(code).kept : null, lastSyncT: m.t || 0, online: window.ShardsBus.connected() };
     },
     // Push the current local save right now (used by "Sync now").
     pushNow: function () {
       var code = getCode();
       if (!code) return Promise.reject(new Error('no sync code'));
+      if (typeof Play !== 'undefined' && Play.Cloud.ref) return Play.save(true) ? Promise.resolve() : Promise.reject(new Error('offline'));
       if (typeof Play !== 'undefined' && Play.save) Play.save(true);
       var json = null;
       try { json = localStorage.getItem(SAVE_KEY); } catch (e) {}
@@ -297,9 +360,11 @@
       lastRemote = undefined; subscribedTopic = null;
       return window.ShardsBus.ready().then(function (online) {
         if (!online) return undefined;
-        return waitRemote(code, 8000, true);
+        var ask = setInterval(function () { if (window.ShardsBus.listening(keysFor(normalize(code)).topic)) { clearInterval(ask); window.ShardsBus.publishTopic(seatTopic(code), seal(normalize(code), { dev: 'ask', n: 0, k: 'ask' }), { now: true }); } }, 100); setTimeout(function () { clearInterval(ask); }, 9000);
+        return waitRemote(code, 12000, true);
       });
     },
+    seat: Seat, ref: docRef(),
     _test: { sha256: sha256, chacha: chacha, seal: seal, unseal: unseal, hashStr: hashStr, keysFor: keysFor, guardConflict: guardConflict }
   };
 

@@ -135,3 +135,13 @@ body{position:fixed;inset:var(--sat) var(--sar) var(--sab) var(--sal);width:auto
 #foe b{white-space:normal;text-wrap:balance}
 
 .shut{float:right;position:sticky;top:-10px;z-index:2;width:40px;height:40px;margin:-10px -10px 0 6px;font-size:26px;line-height:1;background:var(--pan);border:0;border-radius:0 6px 0 8px;color:inherit;cursor:pointer}.shut:hover{color:var(--gold)}
+
+#else{z-index:70}#else .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}#else .two .b{display:flex;flex-direction:column;gap:6px;align-items:center;padding:14px 8px;white-space:normal}#else .two small{opacity:.8;line-height:1.5}
+
+#ctabs{display:none}#log .talk b{color:#ffe08a}#log .talk.me b{color:#fff}
+.pc{--cw:min(440px,calc(50vw - 190px))}.pc #ctabs{position:fixed;left:10px;bottom:calc(52px + 158px);display:flex;gap:3px;z-index:1}.pc #ctabs button{height:26px;padding:0 12px;font-size:13px;font-weight:600;background:#0e1020c0;border:1px solid var(--line);border-bottom:0;border-radius:7px 7px 0 0;color:var(--mut);position:relative}.pc #ctabs .on{background:var(--pan);color:var(--gold)}.pc #ctabs i{position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--gold)}.pc #ctabs [data-k=fold]{padding:0 9px}
+.pc #log{left:10px;bottom:52px;width:var(--cw);height:158px;max-height:none;overflow-y:auto;overscroll-behavior:contain;pointer-events:auto;background:#0e1020b8;border:1px solid var(--line);border-radius:0 7px 0 0;padding:6px 9px;scrollbar-width:thin;user-select:text;line-height:1.38}.pc #log .old{opacity:1}.pc #log .t-x{display:none}.pc #log .talk b[data-id]{cursor:pointer}.pc #log .talk b[data-id]:hover{text-decoration:underline}
+.pc #log.t-chat p:not(.talk),.pc #log.t-game p.talk{display:none}
+.pc #chat,.pc #chat[hidden]{display:flex!important;left:10px;bottom:10px;transform:none;width:var(--cw);z-index:1;padding:4px;border:1px solid var(--line);border-radius:0 0 7px 7px;gap:4px}.pc #chat:focus-within{border-color:var(--gold)}.pc #chat input{height:32px;min-width:0}.pc #chat .b{height:32px;padding:0 12px}.pc #say{display:none!important}
+.pc.nochat #log,.pc.nochat #chat,.pc.nochat #chat[hidden]{display:none!important}.pc.nochat #ctabs{bottom:10px}.pc.nochat #ctabs button{border-bottom:1px solid var(--line);border-radius:7px}
+body.vbuild.pc :is(#ctabs,#chat,#chat[hidden]){display:none!important}

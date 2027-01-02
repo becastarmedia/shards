@@ -16,6 +16,10 @@ const Afk = (() => {
   const words = j => j.k === 'gather' ? `${{ ore: 'Mining', tree: 'Chopping', fish: 'Fishing for', herb: 'Picking', crop: 'Gathering' }[j.kind]} ${thing(j)}` : j.k === 'fight' ? `Fighting ${MOB[j.id].name}` : `${ing(RECIPES[j.id].verb)} ${itemName(j.id)}`;
   const ago = s => s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
 
+  // Somebody who came, did nothing and left again (the test devices of the app store do that) is not worth a note: no work going on and hardly
+  // a level more than on the first day. While they are here they are shown like everybody else.
+  const START = Core.total(Core.fresh()), nobody = (p, j) => p.tl - START < (j ? 2 : 6);
+
   // ---- your own note ----
   let spot = null, sent = '', at = 0, sure = null, next = 0; const key = S => S.task ? JSON.stringify([S.task.k, S.task.kind, S.task.t, S.task.id]) : '';
   // called every frame: remembers where you really stood at work, not where you happened to walk
@@ -36,7 +40,7 @@ const Afk = (() => {
   }
   function send(force) {
     const S = Play.S; if (!S || !on() || !S.made || !S.name || Play.paused) return; const id = Visit.sign(), q = make(S, Play.P);
-    let was = null; try { was = localStorage.getItem(KEEP); if (was !== id) localStorage.setItem(KEEP, id); } catch (e) { } if (was && was !== id) bus().publish('idle', null, { retain: true, as: was });
+    if (nobody(q, q.j)) return; let was = null; try { was = localStorage.getItem(KEEP); if (was !== id) localStorage.setItem(KEEP, id); } catch (e) { } if (was && was !== id) bus().publish('idle', null, { retain: true, as: was });
     const j = JSON.stringify(q); if (!force && j === sent && Date.now() - at < 120000) return; sent = j; at = Date.now(); bus().publish('idle', { t: at, p: q }, { retain: true, as: id });
   }
   const wipe = () => { if (on()) bus().publish('idle', null, { retain: true, as: Visit.sign() }); };
@@ -53,7 +57,7 @@ const Afk = (() => {
   const tagFor = p => { if (p.f) return p.f; let a = 5381, b = 52711; for (const c of low(p.n)) { a = (a * 33 ^ c.charCodeAt(0)) >>> 0; b = (b * 31 + c.charCodeAt(0)) >>> 0; } return (a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')).slice(0, 10); };
   const remember = () => { try { localStorage.setItem(LAST, JSON.stringify([...notes.values()].filter(n => n.seen).sort((a, b) => b.t - a.t).slice(0, 20).map(n => ({ t: n.t, j: n.j, p: { ...n.p, m: undefined } })))); } catch (e) { } };
   function put(p, j, t) { const id = tagFor(p), has = notes.get(id); if (off.has(id) || has && !has.seen || notes.size > 300 || Date.now() - t > 864e5) return; if (j && p.a === 'walk' || j && p.a === 'idle') p = { ...p, a: j.k === 'fight' ? 'fight' : GOT[j.kind], t: j.k === 'fight' ? p.t : TOOL[j.kind] || null }; notes.set(id, { id, p: { ...p, f: id }, j, u: j ? CAP : 0, t, seen: true }); }
-  function left(p) { if (!p || p.i) return; put(p, guess(p), Date.now()); remember(); }
+  function left(p) { if (!p || p.i || nobody(p, null)) return; put(p, guess(p), Date.now()); remember(); }
   try { for (const n of JSON.parse(localStorage.getItem(LAST)) || []) { const p = n && Net.read(n.p); if (p && Number.isFinite(n.t) && n.t <= Date.now()) put(p, job(n.j), n.t); } } catch (e) { }
   const SIGN = /^[0-9a-f]{10}$/;
   function heard(id, m) {
@@ -64,7 +68,7 @@ const Afk = (() => {
   // who is shown: everybody with a note who is not here now. A note is set aside a little while after connecting, until we know who is here
   let up = 0;
   function sort() {
-    if (!on()) { up = 0; return; } const now = Date.now(); if (!up) up = now; if (now - up < 4500) return; const live = new Set(Render.players.map(e => e.p.f)), me = Visit.mine(), names = new Set([...Render.players.map(e => low(e.p.n)), ...[...notes.values()].filter(n => !n.seen).map(n => low(n.p.n))]), out = n => typeof Store !== 'undefined' && Store.isBlocked && Store.isBlocked(n.id, n.p.n, n.id), l = [...notes.values()].filter(n => n.id !== me && !live.has(n.id) && !(n.seen && (names.has(low(n.p.n)) || out(n))) && now - n.t < DAYS * 864e5).sort((a, b) => b.t - a.t).slice(0, MAX), ids = new Set(l.map(n => n.id));
+    if (!on()) { up = 0; return; } const now = Date.now(); if (!up) up = now; if (now - up < 4500) return; const live = new Set(Render.players.map(e => e.p.f)), me = Visit.mine(), names = new Set([...Render.players.map(e => low(e.p.n)), ...[...notes.values()].filter(n => !n.seen).map(n => low(n.p.n))]), out = n => typeof Store !== 'undefined' && Store.isBlocked && Store.isBlocked(n.id, n.p.n, n.id), l = [...notes.values()].filter(n => n.id !== me && !nobody(n.p, n.j) && !live.has(n.id) && !(n.seen && (names.has(low(n.p.n)) || out(n))) && now - n.t < DAYS * 864e5).sort((a, b) => b.t - a.t).slice(0, MAX), ids = new Set(l.map(n => n.id));
     for (const e of L.slice()) if (!ids.has(e.id)) drop(e);
     for (const n of l) {
       let e = L.find(e => e.id === n.id); if (!e) L.push(e = { type: 'idler', id: n.id, h: 1.9, rad: .75, reach: 2, swing: 0, beat: Math.random() * 2, moving: false, yaw: n.p.w }); const busy = !!n.j && (now - n.t) / 1000 < n.u;
@@ -109,5 +113,5 @@ const Afk = (() => {
   const online = UI.WIN.online; UI.WIN.online = s => { const [t, h] = online(s), i = h.lastIndexOf('<p class="btns">'), l = L.length ? `<h3>Idle</h3><p class="note">They closed the game. Their characters work on.</p>${L.map(e => `<div class="row"><i class="dotc" style="background:#6a6f8e"></i><div><b>${esc(e.p.n)}</b><small>${line(e)}<br>Level ${e.p.l} · ${land(e)} · ${when(e)}${e.n.seen ? '<br>Plays an older version' : ''}</small></div>${B('iwalk:' + e.id, 'Walk to', !Visit.hide({ px: e.p.x, pz: e.p.z, p: e.p }))}</div>`).join('')}` : ''; return [t, h.slice(0, i) + l + h.slice(i)]; };
   UI.WIN.idler = (s, id) => { const e = L.find(e => e.id === id); if (!e) return ['Gone', '<p class="note">This player is not idle any more.</p>']; const f = Visit.friend(id); return [esc(e.p.n), `<p class="note">${line(e)}</p><p class="note">Combat level ${e.p.l}, total level ${e.p.tl}. ${when(e)}.</p>${f ? `<p class="btns">${B('vgo:' + f[0], 'Visit the village', !!Visit.copies[f[0]])}</p>` : ''}`]; };
   UI.ACT.iwalk = id => { const e = L.find(e => e.id === id); if (e && Math.abs(e.px) < 1e5) { Play.walk(...World.nearestFree(e.px, e.pz)); UI.close(); } };
-  return { route, note, make, send, frame, heard, left, words, job, lasts, wipe, get notes() { return notes; } };
+  return { nobody, route, note, make, send, frame, heard, left, words, job, lasts, wipe, get notes() { return notes; } };
 })();

@@ -71,7 +71,8 @@
     save: () => { Play.save(true); UI.dirty(); },
     log: (m, k) => UI.log(m, k),
     name: () => S().name || 'A player', itemName, alive: id => Render.players.some(e => e.id === id),
-    storage: { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } },
+    rest: () => Play.paused || !!(window.ShardsBus && window.ShardsBus.held),
+    storage: { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } },
     onChange: () => { if (typeof core === 'undefined') return; const q = core.incomingReq, s = core.session, k = s && s.stage === 'open' ? s.id : q && !(s && s.stage === 'open') ? q.id : ''; if (k && k !== told) { told = k; tab = 'trade'; item = null; cat = 'on'; if (root.hidden) return open(); return render(true); } if (!root.hidden) render(); }
   });
   window.Market = core;

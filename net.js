@@ -13,7 +13,7 @@ const Net = (() => {
   function here(id, raw) {
     const p = read(raw); let e = L.find(e => e.id === id); if (!p) return gone(id); const wear = JSON.stringify([p.n, p.l, p.o, p.g, p.c, p.u, p.y, Treasure.seen(p.x2, p.f)]);
     if (!e) { if (L.length >= 60) return; e = { type: 'player', id, px: p.x, pz: p.z, yaw: p.w, h: 1.9, rad: .75, reach: 2, swing: 0, beat: 0, heard: p.m[0], moving: false, way: [], late: 0, wait: .25, ahead: null }; L.push(e); if (performance.now() - prime > 4000) UI.log(`${p.n} has entered the world.`, 'folk'); }
-    trail(e, p, performance.now()); e.p = p; e.wear = wear; if (p.m[0] > e.heard) { e.heard = p.m[0]; if (p.m[1]) { UI.log(`${p.n}: ${p.m[1]}`, 'folk'); bubble(e, p.m[1]); Sound.play('talk'); } }
+    trail(e, p, performance.now()); e.p = p; e.wear = wear; if (p.m[0] > e.heard) { e.heard = p.m[0]; if (p.m[1]) { UI.chat(p.n, p.m[1], id); bubble(e, p.m[1]); Sound.play('talk'); } }
   }
   // Messages come in unevenly over the internet. Each one says when it was sent, so the walk is played back in the rhythm in which
   // it was walked, a moment later: e.way holds the places to pass, e.wait how far behind we play (as much as the messages are late)
@@ -23,12 +23,12 @@ const Net = (() => {
     e.ahead = Math.min(e.ahead + 2, lag); const late = (lag - e.ahead) / 1000; e.late = late > e.late ? late : e.late + (late - e.late) * .02;
     if (w.length && at - w[w.length - 1].t > 450) w.push({ ...w[w.length - 1], t: at - 220 }); w.push({ t: at, x: p.x, z: p.z, w: p.w, a: p.a }); if (w.length > 40) w.shift();
   }
-  function gone(id) { const i = L.findIndex(e => e.id === id); if (i < 0) return; const e = L[i]; UI.log(`${e.p.n} has left.`, 'folk'); if (typeof Afk !== 'undefined') Afk.left(e.p); Render.dropPlayer(e); L.splice(i, 1); pop(e); }
+  function gone(id) { const i = L.findIndex(e => e.id === id); if (i < 0) return; const e = L[i]; if (typeof Afk === 'undefined' || !Afk.nobody(e.p)) UI.log(`${e.p.n} has left.`, 'folk'); if (typeof Afk !== 'undefined') Afk.left(e.p); Render.dropPlayer(e); L.splice(i, 1); pop(e); }
   function clear() { for (const e of L) { Render.dropPlayer(e); pop(e); } L.length = 0; }
   // ---- speech above a head ----
   function pop(e) { const b = bubbles.get(e); if (b) { b.el.remove(); bubbles.delete(e); } }
   function bubble(e, text) { pop(e); const el = document.createElement('i'); el.className = 'bub'; el.textContent = text; document.getElementById('fx').append(el); bubbles.set(e, { el, left: 4 + text.length * .06 }); }
-  function say(text) { text = cleanChat(text); if (!text || !send) return; seq = Math.max(seq + 1, Math.floor(Date.now() / 100) % 1e9); words = text; t = 9; UI.log(`${Play.S.name}: ${text}`, 'folk'); bubble(Play.P, text); }
+  function say(text) { text = cleanChat(text); if (!text || !send) return; seq = Math.max(seq + 1, Math.floor(Date.now() / 100) % 1e9); words = text; t = 9; UI.chat(Play.S.name, text); bubble(Play.P, text); }
 
   // ---- every frame: tell the others where you are (five times a second, only when something changed) and move them along ----
   const tell = (S, P, tool) => { const G = S.gear, r = v => Math.round(v * 10) / 10; return { n: S.name, x: r(P.x), z: r(P.z), w: r(P.yaw), a: S.task && S.task.k === 'fight' && P.act !== 'walk' && P.mob ? 'fight' : P.act, t: tool, g: [G.weapon, G.helm, G.body, G.shield, G.pick, G.axe, G.rod, G.bow, G.staff].map(v => v ?? null), u: [G.hat, G.robe, G.tome, G.cap, G.coat, G.quiver].map(v => v ?? null), h: GEAR[tool] && GEAR[tool].base ? G[tool] ?? undefined : undefined, y: S.style ? Core.mode(S) : 'sword', l: Core.combat(S), tl: Core.total(S), o: S.look, c: S.prism, x2: Relic.shows(S, Core.arm(S)) || undefined, k: S.pet || undefined, kl: S.pet ? Wild.lvOf(S, S.pet) : undefined, v: Vis() ? Visit.room() : undefined, f: Vis() ? Visit.mine() : undefined, i: 1, m: [seq, words] }; };

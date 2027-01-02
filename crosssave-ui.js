@@ -1,151 +1,75 @@
-
-// Cross-save UI: a "Sync" button beside GE/online and a small panel to
-// create or enter a sync code, sync now, or load the character that belongs
-// to a code. Same character on app and website: enter the same code on
-// both. The code is the key to the save, so the panel warns to keep it
-// secret. Fallback if sync is unreachable: the game's own Copy/Load save
-// code buttons in Options still work.
+// The Sync window: one character on a phone and a computer. Make a code here, type it on the other device, done.
+// Whoever has the code has the character, so the window says to keep it secret.
 (function () {
   var style = document.createElement('style');
   style.textContent =
-    '#syncwrap{position:fixed;inset:0;background:rgba(10,8,18,.72);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}' +
-    '#syncwrap[hidden]{display:none}' +
-    '#syncbox{background:#1d1830;color:#f2ead8;border:1px solid #6b5a9e;border-radius:14px;max-width:440px;width:100%;padding:20px;font-family:inherit;box-shadow:0 18px 50px rgba(0,0,0,.5)}' +
-    '#syncbox h2{margin:0 0 8px;font-size:20px}' +
-    '#syncbox p{margin:8px 0;line-height:1.45;font-size:14px}' +
-    '#syncbox .code{font-size:20px;letter-spacing:1px;background:#120e22;border:1px dashed #6b5a9e;border-radius:10px;padding:10px;text-align:center;word-break:break-all}' +
-    '#syncbox input{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #6b5a9e;background:#120e22;color:#f2ead8;font-size:16px;text-transform:uppercase}' +
-    '#syncbox .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}' +
-    '#syncbox button{flex:1;padding:10px;border-radius:10px;border:1px solid #6b5a9e;background:#2c2350;color:#f2ead8;cursor:pointer;font-size:14px}' +
-    '#syncbox button.primary{background:#5b439e}' +
-    '#syncbox .warn{color:#ffd23a}' +
-    '#syncbox .msg{min-height:20px}';
+    '#syncwrap{position:fixed;inset:0;background:rgba(10,8,18,.72);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}#syncwrap[hidden]{display:none}' +
+    '#syncbox{background:#1d1830;color:#f2ead8;border:1px solid #6b5a9e;border-radius:14px;max-width:440px;width:100%;max-height:100%;overflow:auto;padding:10px 20px 20px;box-shadow:0 18px 50px rgba(0,0,0,.5)}' +
+    '#syncbox header{display:flex;justify-content:space-between;align-items:center}#syncbox h2{margin:0;font-size:20px}#syncbox p{margin:10px 0;line-height:1.45;font-size:14px}#syncbox .warn{color:#ffd23a}' +
+    '#syncbox header button{background:none;border:0;color:inherit;font-size:28px;line-height:1;width:44px;height:44px;margin-right:-12px;cursor:pointer}' +
+    '#syncbox .devs{display:flex;align-items:center;justify-content:center;gap:14px;margin:2px 0 10px;color:#a999dd}#syncbox .devs svg{height:42px}#syncbox .devs i{flex:0 0 60px;height:3px;border-radius:2px;background:repeating-linear-gradient(90deg,#a999dd 0 8px,transparent 8px 14px)}#syncbox .devs.on i{background:#7fdc9a}' +
+    '#syncbox .code{font-size:20px;letter-spacing:1px;background:#120e22;border:1px dashed #6b5a9e;border-radius:10px;padding:12px 6px;text-align:center;word-break:break-all;user-select:all;-webkit-user-select:all}' +
+    '#syncbox input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #6b5a9e;background:#120e22;color:#f2ead8;font-size:17px;text-transform:uppercase}' +
+    '#syncbox .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;background:none;padding:0}#syncbox .row .b{flex:1 1 130px;min-height:44px;padding:10px;border-radius:10px;border:1px solid #6b5a9e;background:#2c2350;color:#f2ead8;font-size:14px;box-shadow:none}#syncbox .row .gold{background:#5b439e}#syncbox .row .b:disabled{opacity:.5}#syncbox .small{opacity:.8;font-size:13px}#syncbox .msg:empty{display:none}#syncbox .msg{color:#ffe08a;font-weight:600}' +
+    '#syncbox .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}#syncbox .two div{border:1px solid #6b5a9e;border-radius:10px;padding:10px;text-align:center;background:#120e22}#syncbox .two .new{border:2px solid #7fdc9a}#syncbox .two b{display:block;font-size:16px}#syncbox .two small{opacity:.85;line-height:1.5}';
   document.head.append(style);
+  var wrap = document.createElement('div'); wrap.id = 'syncwrap'; wrap.hidden = true;
+  wrap.innerHTML = '<div id="syncbox" role="dialog" aria-label="Sync"></div>'; document.body.append(wrap);
+  var box = wrap.firstChild, note = '', busy = false, found = null, asking = false, Y = window.ShardsSync, BACK = 'shards-sync-backup';
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var ago = function (t) { var s = Math.max(0, Date.now() - t) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+  var B = function (id, t, c) { return '<button class="b ' + (c || '') + '" id="' + id + '"' + (busy ? ' disabled' : '') + '>' + t + '</button>'; };
+  var PHONE = '<svg viewBox="0 0 30 46" fill="none" stroke="currentColor" stroke-width="3"><rect x="3" y="2" width="24" height="42" rx="4"/><path d="M12 38h6"/></svg>', PC = '<svg viewBox="0 0 60 46" fill="none" stroke="currentColor" stroke-width="3"><rect x="3" y="3" width="54" height="31" rx="3"/><path d="M30 34v8M18 43h24"/></svg>';
+  var card = function (h, s, c, t) { return '<div class="' + c + '"><small>' + h + '</small><b>' + esc(s.name || 'No name') + '</b><small>Level ' + Core.combat(s) + ' · total level ' + Core.total(s) + '<br>' + Math.floor(s.coins).toLocaleString('en-GB') + ' coins<br>' + (c ? 'Saved ' + ago(t) : 'Now') + '</small></div>'; };
+  var kept = function () { try { var o = JSON.parse(localStorage.getItem(BACK)); return o && o.made ? o : null; } catch (e) { return null; } };
 
-  var wrap = document.createElement('div');
-  wrap.id = 'syncwrap'; wrap.hidden = true;
-  wrap.innerHTML =
-    '<div id="syncbox" role="dialog" aria-label="Cross-save">' +
-    '<h2>Same character everywhere</h2>' +
-    '<p>Play one character on the app and the website. Create a sync code here, then enter the same code on your other device.</p>' +
-    '<p class="warn">Keep your sync code secret: anyone with the code can load and overwrite your character.</p>' +
-    '<div id="sync-current"></div>' +
-    '<div class="row"><button id="sync-create" class="primary">Create sync code</button>' +
-    '<button id="sync-now">Sync now</button></div>' +
-    '<p>Already have a code from your other device?</p>' +
-    '<input id="sync-input" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">' +
-    '<div class="row"><button id="sync-load" class="primary">Load from sync code</button>' +
-    '<button id="sync-close">Close</button></div>' +
-    '<p class="msg" id="sync-msg"></p>' +
-    '<p>No connection? Use Options &rarr; Copy save code / Load save code to move your character by hand.</p>' +
-    '</div>';
-  document.body.append(wrap);
-
-  var msg = wrap.querySelector('#sync-msg');
-  var current = wrap.querySelector('#sync-current');
-  function say(t) { msg.textContent = t || ''; }
   function render() {
-    var st = window.ShardsSync.status();
-    if (st.code) {
-      var when = st.lastSyncT ? new Date(st.lastSyncT).toLocaleString() : 'not yet';
-      current.innerHTML = '<p>Your sync code:</p><div class="code">' + st.code + '</div>' +
-        '<p>Last synced: ' + when + (st.online ? '' : ' (offline right now)') + '</p>';
-    } else {
-      current.innerHTML = '<p>No sync code on this device yet. Your character is only saved here.</p>';
-    }
+    var st = Y.status(), C = Play.Cloud.state, h, old = box.querySelector('#sync-input'), typed = old ? old.value : '', had = old && document.activeElement === old, good = st.code && C === 'ok';
+    if (window.ShardsOnline === false) h = '<p>Playing online is off on this device. Turn it on first, then your character can come along to your other device.</p>';
+    else if (found) h = '<p>This is the character that belongs to the code.</p><div class="two">' + card('On this device now', Play.S, '') + card('From your other device', found.s, 'new', found.r.t) + '</div><p class="small">The one on this device makes room. A copy of it stays here.</p><div class="row">' + B('sync-take', 'Play this one', 'gold') + B('sync-no', 'Cancel') + '</div>';
+    else if (st.code && !asking) h = '<p>Your sync code. Type it on your other device, under Sync.</p><div class="code">' + esc(st.code) + '</div><p>' + (good ? (st.kept === false ? 'Connected, but the save does not stay online right now. Keep the game open here while you go on with your other device.' : st.kept ? 'Saved online, ' + (st.lastSyncT ? ago(st.lastSyncT) : '') + '.' : 'Connected. Checking whether your save arrived…') : C === 'zoeken' ? 'Connecting…' : 'No connection right now. Your progress is safe here and goes along as soon as there is one.') + '</p><div class="row">' + B('sync-copy', 'Copy the code', 'gold') + B('sync-now', 'Save now') + '</div><div class="row">' + B('sync-other', 'Use another code') + B('sync-off', 'Stop on this device') + '</div><p class="warn">Keep your sync code secret: whoever has it has your character.</p>';
+    else h = (st.code ? '' : Play.S.made ? '<p><b>Is your character on this device?</b> Make a code here and type it on the other one.</p><div class="row">' + B('sync-create', 'Make a sync code', 'gold') + '</div><p style="margin-top:16px"><b>Is your character on the other device?</b> Type its code here.</p>' : '<p>Type the sync code from your other device.</p>') + '<input id="sync-input" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Sync code"><div class="row">' + B('sync-load', 'Find my character', Play.S.made && !st.code ? '' : 'gold') + (asking ? B('sync-no', 'Cancel') : '') + '</div>';
+    var k = !found && !asking && kept();
+    box.innerHTML = '<header><h2>Same character everywhere</h2><button id="sync-close" aria-label="Close">&times;</button></header><div class="devs ' + (good ? 'on' : '') + '">' + PHONE + '<i></i>' + PC + '</div><p class="msg">' + esc(note) + '</p>' + h + (k ? '<p class="small" style="margin-top:14px">Still kept on this device: ' + esc(k.name || 'No name') + ', total level ' + Core.total(Core.clean(k)) + '.</p><div class="row">' + B('sync-restore', 'Bring this one back') + B('sync-keep', 'Throw away') + '</div>' : '');
+    var i = box.querySelector('#sync-input'); if (i) { i.value = typed; if (had) i.focus(); i.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') ON['sync-load'](); if (e.key === 'Escape') close(); }; }
   }
-  function open() { render(); say(''); wrap.hidden = false; }
+  function say(t, b) { note = t || ''; busy = !!b; render(); }
+  function open() { found = null; asking = false; say(''); wrap.hidden = false; }
   function close() { wrap.hidden = true; }
-  wrap.addEventListener('click', function (e) { if (e.target === wrap) close(); });
-  wrap.querySelector('#sync-close').onclick = close;
-
-  function markVerified(code) {
-    try { localStorage.setItem('shards-sync-verified', window.ShardsSync._test.hashStr(window.ShardsSync.normalize(code))); } catch (e) {}
-  }
-  wrap.querySelector('#sync-create').onclick = function () {
-    var code = window.ShardsSync.generate();
-    say('Creating your code and uploading your character…');
-    window.ShardsSync.peek(code).then(function (remote) {
-      if (remote === undefined) { say('Cannot reach the sync server right now. Try again when you are online.'); return; }
-      window.ShardsSync.setCode(code);
-      markVerified(code);
-      return window.ShardsSync.pushNow().then(function () {
-        render();
-        say('Done. Enter this code on your other device to play the same character there.');
-      });
-    }).catch(function () { say('Sync failed. Your character is still safe on this device.'); });
+  var OUT = 'The connection does not work right now. Nothing was changed. Try again in a moment.';
+  function mark(code) { try { localStorage.setItem('shards-sync-verified', Y._test.hashStr(Y.normalize(code))); } catch (e) {} }
+  function keepCopy() { try { if (Play.S.made) { Play.S.t = Date.now(); localStorage.setItem(BACK, JSON.stringify(Play.S)); } } catch (e) {} }
+  var ON = {
+    'sync-close': close,
+    'sync-copy': function () { var c = Y.getCode(), ok = function () { say('Copied.'); }, no = function () { say('Press long on the code to copy it.'); }; try { navigator.clipboard.writeText(c).then(ok, no); } catch (e) { no(); } },
+    'sync-create': function () {
+      var code = Y.generate(); say('Making your code…', true);
+      Y.peek(code).then(function (r) {
+        if (r === undefined) return say(OUT); Y.setCode(code); mark(code);
+        return Play.join().then(function () { if (Play.Cloud.state !== 'ok') { Y.setCode(''); return say(OUT); } say('Done. Type this code on your other device.'); });
+      }).catch(function () { say(OUT); });
+    },
+    'sync-now': function () { say('Saving…', true); var t = Date.now(), go = Play.save(true); setTimeout(function () { say(go && Play.Cloud.state === 'ok' ? '' : 'No connection right now. Your progress is safe here.'); }, 500); },
+    'sync-other': function () { asking = true; say(''); }, 'sync-no': function () { asking = false; found = null; say(''); },
+    'sync-off': function () { Play.save(true); setTimeout(function () { Y.setCode(''); Play.join(); say('This device plays on by itself now.'); }, 300); },
+    'sync-load': function () {
+      var raw = box.querySelector('#sync-input').value, code = Y.pretty(raw), n = Y.normalize(raw).length;
+      if (n > 24) return say('That is a save code. It goes in Options, under Load save code.'); if (n !== 16) return say('A sync code has 16 letters and digits. You have ' + n + '.');
+      say('Looking for your character…', true);
+      Y.peek(code).then(function (r) {
+        if (r === undefined) return say(OUT); if (!r || typeof r.json !== 'string') return say('No character with this code. Check every letter, and open the game once on your other device.');
+        var o = JSON.parse(r.json); found = { code: code, r: r, s: Core.clean(o) }; if (!Play.S.made) return ON['sync-take'](); say('');
+      }).catch(function () { say(OUT); });
+    },
+    'sync-take': function () { var f = found; keepCopy(); found = null; asking = false; say('Your character is on its way…', true); Y.setCode(f.code); mark(f.code); Play.Cloud.old = 1; Play.Cloud.base = 0; Play.Cloud.un = 0; Play.join('load').then(function () { if (Play.Cloud.state !== 'ok') { Y.setCode(''); return say(OUT); } close(); busy = false; note = ''; UI.log('Welcome back, ' + (Play.S.name || 'traveller') + '. Your character plays on this device now.', 'good'); UI.dirty(); }); },
+    'sync-restore': function () { var k = kept(); if (!k) return; keepCopy(); k.t = Date.now(); Play.load(k); Play.save(true); say('It is back.'); },
+    'sync-keep': function () { try { localStorage.removeItem(BACK); } catch (e) {} say(''); }
   };
-  wrap.querySelector('#sync-now').onclick = function () {
-    if (!window.ShardsSync.getCode()) { say('Create a sync code first, or load one from your other device.'); return; }
-    say('Syncing…');
-    window.ShardsSync.pushNow().then(function () {
-      render(); say('Synced. Your other device will pick this character up.');
-    }).catch(function () { say('Cannot sync right now (offline?). Your character is safe on this device.'); });
-  };
-  wrap.querySelector('#sync-load').onclick = function () {
-    var code = window.ShardsSync.pretty(wrap.querySelector('#sync-input').value);
-    if (window.ShardsSync.normalize(code).length < 12) { say('That code looks too short. Check it and try again.'); return; }
-    say('Looking for your character…');
-    window.ShardsSync.peek(code).then(function (remote) {
-      if (remote === undefined) { say('Cannot reach the sync server right now. Try again when you are online.'); return; }
-      if (!remote) { say('No character found for that code yet. Open the other device and press Sync now there first.'); return; }
-      var name = '';
-      try { name = JSON.parse(remote.json).name || ''; } catch (e) {}
-      // take the character over right here: the game saves once more when the page reloads, and that save would
-      // otherwise be newer than the synced one and replace it with what this device had. What was here is kept as a backup
-      try {
-        if (Play.S.made) { localStorage.setItem('shards-sync-backup', JSON.stringify(Play.S)); localStorage.setItem('shards-sync-conflict', JSON.stringify({ at: Date.now(), localT: Play.S.t || 0, remoteT: remote.t, localName: Play.S.name || '', remoteName: name })); }
-        Play.load(JSON.parse(remote.json)); Play.save(true);
-      } catch (e) { say('Sync failed. Nothing was changed on this device.'); return; }
-      window.ShardsSync.setCode(code);
-      markVerified(code);
-      say('Found ' + (name || 'your character') + '. Loading…');
-      setTimeout(function () { location.reload(); }, 400);
-    }).catch(function () { say('Sync failed. Nothing was changed on this device.'); });
-  };
-
+  wrap.addEventListener('click', function (e) { if (e.target === wrap) return close(); var b = e.target.closest('button'); if (b && ON[b.id]) ON[b.id](); });
+  setInterval(function () { if (!wrap.hidden && !busy && !found && !document.hidden && !(document.activeElement && document.activeElement.id === 'sync-input')) render(); }, 5000);
+  try { localStorage.removeItem('shards-sync-conflict'); } catch (e) {}
   var folk = document.getElementById('folk');
-  if (folk) {
-    var b = document.createElement('button');
-    b.id = 'syncbtn'; b.textContent = 'Sync'; b.title = 'Same character on app and website';
-    b.setAttribute('aria-label', 'Cross-save sync');
-    b.onclick = open;
-    folk.append(b);
-  }
-
-  // Conflict notice: a newer save from another device replaced a local save
-  // that had unsynced progress. The local one is backed up; offer restore.
-  try {
-    var conflict = JSON.parse(localStorage.getItem('shards-sync-conflict'));
-    if (conflict && localStorage.getItem('shards-sync-backup')) {
-      setTimeout(function () {
-        if (typeof UI !== 'undefined' && UI.log) UI.log('A newer save from your other device was loaded. Your previous save on this device is backed up in Sync.', 'bad');
-        var note = document.createElement('div');
-        note.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:61;background:#2c2350;color:#f2ead8;border:1px solid #ffd23a;border-radius:12px;padding:12px;font-size:14px';
-        note.innerHTML = 'Your character was loaded from your other device. This device had unsynced progress (' +
-          (conflict.localName || 'unnamed') + '), which is backed up. ' +
-          '<button id="sync-restore" style="margin-left:8px;padding:6px 10px;border-radius:8px">Restore this device\'s save</button>' +
-          '<button id="sync-keep" style="margin-left:8px;padding:6px 10px;border-radius:8px">Keep synced save</button>';
-        document.body.append(note);
-        note.querySelector('#sync-keep').onclick = function () {
-          localStorage.removeItem('shards-sync-conflict');
-          localStorage.removeItem('shards-sync-backup');
-          note.remove();
-        };
-        note.querySelector('#sync-restore').onclick = function () {
-          try {
-            var backup = JSON.parse(localStorage.getItem('shards-sync-backup'));
-            backup.t = Date.now();
-            if (typeof Play !== 'undefined' && Play.load) { Play.load(backup); Play.save(true); }
-            localStorage.removeItem('shards-sync-conflict');
-            localStorage.removeItem('shards-sync-backup');
-            note.remove();
-            if (typeof UI !== 'undefined' && UI.log) UI.log('Restored this device\'s save and synced it.', 'good');
-          } catch (e) {}
-        };
-      }, 2500);
-    }
-  } catch (e) {}
-
+  if (folk) { var b = document.createElement('button'); b.id = 'syncbtn'; b.textContent = 'Sync'; b.title = 'Same character on phone and computer'; b.onclick = open; folk.append(b); }
   window.ShardsSyncUI = { open: open, close: close };
+  if (typeof UI !== 'undefined') UI.ACT.sync = function () { UI.close(); open(); };
 })();

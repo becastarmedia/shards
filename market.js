@@ -26,12 +26,23 @@ const MarketCore = (() => {
   function create(env) {
     const bus = env.bus, parseItem = env.parseItem;
     const now = env.now || Date.now;
-    const store = {
-      load() { try { return JSON.parse(env.storage.get('shards-market-v1')) || {}; } catch (e) { return {}; } },
-      save(d) { try { env.storage.set('shards-market-v1', JSON.stringify(d)); } catch (e) {} }
-    };
-    const data = Object.assign({ orders: [], pending: {}, done: {} }, store.load());
-    const persist = () => store.save(data);
+    // What you have laid out at the market belongs to the character, so it lies in the save (S.mk): in one piece with your bank, and it
+    // comes along to your other device. Before 0.49 it was kept per device; that is moved over once.
+    const ID = /^[\w-]{1,70}$/, OLD = 'shards-market-v1', int = (v, hi) => Number.isInteger(v) && v > 0 && v <= hi;
+    function clean(o) {
+      const d = { orders: [], pending: {}, done: {} }; if (!o || typeof o !== 'object') return d; const t = v => Number.isFinite(v) ? Math.min(v, now()) : now();
+      for (const q of Array.isArray(o.orders) ? o.orders : []) if (d.orders.length < 24 && q && ID.test(q.id) && parseItem(q.item) && (q.side === 'sell' || q.side === 'buy') && int(q.qty, 1e6) && int(q.price, 1e9)) d.orders.push({ id: q.id, side: q.side, item: q.item, qty: q.qty, of: int(q.of, 1e6) ? q.of : q.qty, price: q.price, t: t(q.t) });
+      for (const tx in o.pending || {}) { const p = o.pending[tx], a = p && cleanOffer(p.myOffer, parseItem), b = p && cleanOffer(p.theirOffer, parseItem); if (a && b && ID.test(tx) && ID.test(p.peer) && !p.claimed) d.pending[tx] = { peer: p.peer, myOffer: a, theirOffer: b, t: t(p.t), kind: p.kind === 'ge' ? 'ge' : 'trade', orderId: ID.test(p.orderId) ? p.orderId : null }; }
+      for (const tx in o.done || {}) { const p = o.done[tx], a = p && cleanOffer(p.offer, parseItem); if (a && ID.test(tx)) d.done[tx] = { offer: a, t: t(p.t) }; } return d;
+    }
+    let data = clean(env.state().mk);
+    const persist = () => { env.state().mk = data; };
+    // after another save was loaded. settled: this save is the one that counts, so what this device still kept apart can move in
+    function adopt(settled) {
+      const s = env.state(); data = clean(s.mk); s.mk = data; let o = null; if (settled && s.made) try { o = JSON.parse(env.storage.get(OLD)); } catch (e) { }
+      if (o) { const q = clean(o); for (const r of q.orders) if (!data.orders.some(x => x.id === r.id)) data.orders.push(r); for (const k of ['pending', 'done']) for (const tx in q[k]) if (!data[k][tx]) data[k][tx] = q[k][tx]; env.save && env.save(); env.storage.set(OLD, null); }
+      for (const k in pendingFills) delete pendingFills[k]; publishOrders(); env.onChange && env.onChange();
+    }
     const uid = p => p + '-' + bus.me + '-' + Math.random().toString(36).slice(2, 9) + now().toString(36);
     const log = (m, k) => env.log && env.log(m, k);
     const words = o => [...Object.entries(o.items).map(([id, q]) => `${q.toLocaleString('en-GB')} ${env.itemName ? env.itemName(id) : id}`), ...(o.coins ? [`${o.coins.toLocaleString('en-GB')} coins`] : [])].join(', ');
@@ -111,7 +122,7 @@ const MarketCore = (() => {
     }
     // said again every few seconds until the other side heard it: messages do get lost, and a trade may never hang on that
     const recent = {}, tellAccept = s => bus.publish('trade', { kind: 'accept', to: s.peer, id: s.id, hash: hashOf(s), offer: s.mine });
-    const again = setInterval(() => { if (session && session.stage === 'open' && session.myAccept) tellAccept(session); }, 2500); if (again.unref) again.unref();
+    const again = setInterval(() => { if (!(env.rest && env.rest()) && session && session.stage === 'open' && session.myAccept) tellAccept(session); }, 2500); if (again.unref) again.unref();
     function tradeAccept() {
       if (!session || session.stage !== 'open' || !canAfford(session.mine)) return;
       session.myAccept = true; session.changed = false;
@@ -255,6 +266,7 @@ const MarketCore = (() => {
       }
     }
     function sweep() {
+      if (env.rest && env.rest()) return;
       for (const tx in data.done) if (now() - data.done[tx].t > 3600000) delete data.done[tx];
       for (const [id, o] of remote) if (now() - o.seen > 25000) remote.delete(id);
       for (const tx in pendingFills) { const f = pendingFills[tx], age = now() - f.t; if (age > WAITING && !f.told) { f.told = 1; if (!f.own) log(f.name + ' does not answer. Their game must be open.', 'bad'); } if (age > 60000) delete pendingFills[tx]; }
@@ -281,7 +293,7 @@ const MarketCore = (() => {
       myOrders: () => data.orders.slice(),
       remoteOrders: () => [...remote.values()],
       pending: () => Object.keys(data.pending).length,
-      _data: data, _remote: remote, _sweep: sweep
+      adopt, get _data() { return data; }, _remote: remote, _sweep: sweep
     };
   }
   return { create, cleanOffer, offerKey, emptyOffer };

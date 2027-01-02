@@ -366,16 +366,17 @@ const Play = (() => {
   function jump(a, b) { const [x, z] = World.nearestFree(a, b); setTask(null); P.path = []; P.via = null; P.x = x; P.z = z; Render.view.x = x; Render.view.z = z; Render.raiseNear(x, z, true); Sound.play('level'); }
 
   // ---- saving: this device first, then the account so phone and pc share one character ----
-  const Cloud = { ref: null, state: 'zoeken', busy: false, last: 0 };
+  const Cloud = { ref: null, state: 'zoeken', busy: false, last: 0, n: 0, base: 0, un: 0 }, SEAT = 'shards-sync-seat', TAB = 'shards-idle-tab', seat = () => window.ShardsSync && ShardsSync.seat, synced = () => !Net.server && !!seat() && !!ShardsSync.getCode() && window.ShardsOnline !== false;
   function pack() { S.t = Date.now(); S.pos = [Math.round(P.x), Math.round(P.z)]; return JSON.stringify(S); }
-  function save(cloud) { if (paused) return; const j = pack(); Village.backup(); try { localStorage.setItem(KEY, j); } catch (e) { } if (cloud && Cloud.ref && !Cloud.busy) { Cloud.busy = true; Cloud.last = S.t; Cloud.ref.set({ dev: DEV, t: S.t, json: j }).then(() => { Cloud.state = 'ok'; }, () => { Cloud.state = 'fout'; }).then(() => { Cloud.busy = false; }); } }
+  // gives true when the save is on its way to the other devices
+  function save(cloud) { if (paused) return false; const j = pack(); Village.backup(); try { localStorage.setItem(KEY, j); if (synced()) localStorage.setItem(SEAT, JSON.stringify({ n: Cloud.base, un: Math.round(Cloud.un) })); } catch (e) { } if (!cloud || !Cloud.ref || Cloud.busy) return false; const un = Cloud.un; Cloud.busy = true; Cloud.last = S.t; Cloud.ref.set({ dev: DEV, t: S.t, n: Cloud.n || undefined, json: j, end: cloud === 'end' ? 1 : undefined }, () => { Cloud.un = Math.max(0, Cloud.un - un); }).then(() => { Cloud.state = 'ok'; }, () => { Cloud.state = 'fout'; }).then(() => { Cloud.busy = false; }); return true; }
   function load(o) {
     // a device with an older app saves without the newer parts: keep what this device knows about them for the same character
     if (o && !o.nv && S.made && o.made && o.name === S.name) { o = { ...o, xp: { ...o.xp } }; for (const k of ['hunt', 'log', 'pets', 'pet', 'farm']) if (o[k] === undefined) o[k] = S[k]; for (const k of ['hunting', 'farming']) o.xp[k] = Math.max(o.xp[k] || 0, S.xp[k] || 0); }
     if (o && !o.rel && S.made && o.made && o.name === S.name) o = { ...o, rel: S.rel }; if (o && !o.grow && S.made && o.made && o.name === S.name) o = { ...o, grow: S.grow };
     // the same for weapons that an older app does not know
     if (o && (o.nv || 0) < 2 && S.made && o.made && o.name === S.name) { o = { ...o, gear: { ...o.gear }, bank: { ...o.bank } }; for (const a in ARMS) if (GEAR[a].base) { const g = GEAR[a].slot; if (o.gear[g] == null && S.gear[g] != null) o.gear[g] = S.gear[g]; for (const i in S.bank) if (i.replace(/\d+$/, '') === a && !o.bank[i]) o.bank[i] = S.bank[i]; } }
-    S = Core.clean(Village.rescue(o)); api.S = S; Village.load(); const [x, z] = World.nearestFree(...S.pos); P.x = x; P.z = z; pulled = {}; showThings(); beds(true); Object.assign(P, { path: [], via: null, node: null, mob: null, trip: null, intent: null, target: null, timer: 0, wait: 0, rest: false, region: World.regionAt(...World.above(x, z)) }); Object.assign(Render.view, { x, z });
+    S = Core.clean(Village.rescue(o)); api.S = S; if (window.Market) Market.adopt(); Village.load(); const [x, z] = World.nearestFree(...S.pos); P.x = x; P.z = z; pulled = {}; showThings(); beds(true); Object.assign(P, { path: [], via: null, node: null, mob: null, trip: null, intent: null, target: null, timer: 0, wait: 0, rest: false, region: World.regionAt(...World.above(x, z)) }); Object.assign(Render.view, { x, z });
     Render.quality(S.opt.gfx); catchUp((Date.now() - S.t) / 1000); UI.dirty();
   }
   function catchUp(sec) { if (sec < 5) return; if (boss()) stop('You lost sight of the boss.'); const more = Core.more; Core.more = 0; const ev = Core.offline(S, sec); Core.more = more; P.node = P.mob = P.trip = null; P.path = []; if (sec > 60 && (ev.xp || ev.stopped)) UI.away(ev); else UI.dirty(); }
@@ -389,8 +390,50 @@ const Play = (() => {
   async function recheck() { try { const d = await Net.load(); if (d && Cloud.ref && d.t > Math.max(Cloud.base || 0, Cloud.last)) { Cloud.base = d.t; load(JSON.parse(d.json)); } } catch (e) { /* the next save settles it */ } }
   // another device took over: wait here until the player comes back to this one
   function yield_() { if (paused) return; save(true); paused = true; Cloud.ref = null; UI.elsewhere(async () => { try { const d = await Net.load(); if (d) load(JSON.parse(d.json)); } catch (e) { /* offline: go on with what this device has */ } paused = false; prev = performance.now(); Net.connect(); online(S.t); }); }
+  // ---- one character on a phone and a computer. Only the device that has the seat plays and saves (crosssave.js). Whoever opens the game or
+  // presses "Play here" takes the seat; the other sends its last bit, leaves the world and waits. After every lost connection, and when a phone
+  // wakes up, we first look who has the seat now: until then nothing is saved for the others and no deal or gift comes in.
+  let round = 0, joining = false, took = false, resting = 0; const gave = {};
+  const until = (f, ms) => new Promise(res => { const t = performance.now(), i = setInterval(() => { const v = f(); if (v || performance.now() - t > ms) { clearInterval(i); res(v); } }, 60); });
+  const goOn = () => { paused = false; prev = performance.now(); wall = Date.now(); UI.elsewhere(null); };
+  async function join(how) {
+    const B = window.ShardsBus; if (!synced()) { Cloud.ref = null; Cloud.n = Cloud.base = 0; round++; joining = false; Cloud.state = 'geen'; if (B) B.hold(false); if (window.Market) Market.adopt(true); return; }
+    const K = seat(), my = ++round, here = how === 'here'; joining = true; took = false; Cloud.ref = null; B.hold(true);
+    if (how === 'boot') { try { const b = JSON.parse(localStorage.getItem(SEAT)); if (b) { Cloud.base = Math.max(0, Math.floor(+b.n)) || 0; Cloud.un = Math.max(0, +b.un) || 0; } } catch (e) { } if (navigator.onLine !== false) { paused = true; UI.elsewhere(null, 'wait'); } } else if (here) UI.elsewhere(null, 'wait');
+    try {
+      const l = await K.look(how === 'boot' ? 8000 : 15000); if (my !== round) return;
+      if (!l) { joining = false; Cloud.state = 'fout'; if (here) return UI.elsewhere(() => resume(), 'line'); goOn(); B.hold(false); return; }      // no connection: play on with what is here, and look again as soon as there is one
+      const c = l.seat; let n = Cloud.n;
+      if (c && c.dev === DEV && n && !Cloud.old) { if (c.off) K.say({ dev: DEV, n }, true); }
+      else {
+        if (!how && c && !c.off && (c.n > Cloud.base || n && c.n === n && c.dev > DEV)) { joining = false; return yieldTo(); }
+        n = Cloud.n = Math.max(c ? c.n : 0, l.save && l.save.n || 0, Cloud.base) + 1; took = true; if (c) delete gave[c.dev]; K.say({ dev: DEV, n }, true);
+        if (c && !c.off && c.n !== Cloud.base) { const g = await until(() => my !== round || gave[c.dev], 2500); if (g && g.t) await until(() => my !== round || K.save() && K.save().t >= g.t, 3000); } if (my !== round) return;
+        const R = K.save(); let newer = !!R && typeof R.json === 'string'; if (newer && S.made && !Cloud.old) newer = Number.isInteger(R.n) && Cloud.base && R.n !== Cloud.base ? R.n > Cloud.base : R.t > S.t;
+        if (newer) { const o = JSON.parse(R.json); const sum = q => Object.values(q && q.xp || {}).reduce((m, v) => m + (+v || 0), 0), back = S.made && (!o.made || sum(o) < sum(S) - 50);      // never go back to less without asking
+          if (!((Cloud.un > 60 && o.made || back) && S.made && how !== 'load' && await new Promise(res => UI.elsewhere(res, 'pick', { a: [Core.clean(o), R.t], b: [S, S.t] })) === 'b')) { if (S.made && Cloud.un > 60) try { localStorage.setItem('shards-sync-backup', JSON.stringify(S)); } catch (e) { } load(o); Cloud.un = 0; } } if (my !== round) return;
+        Cloud.base = n; Cloud.old = 0;
+      }
+      joining = false; Cloud.ref = ShardsSync.ref; Cloud.state = 'ok'; goOn(); if (window.Market) Market.adopt(true); save(true); B.hold(false);
+    } catch (e) { console.error(e); if (my !== round) return; joining = false; Cloud.state = 'fout'; goOn(); B.hold(false); }
+  }
+  // another device has the seat now. old: a game from before 0.49, that only sends its save
+  function yieldTo(old) {
+    if (paused && !joining) return; const B = window.ShardsBus, K = seat(); round++; joining = false; if (window.Market && Market.session) Market.tradeCancel();
+    if (Cloud.ref) { if (!old) { save('end'); K.say({ dev: DEV, n: Cloud.n, k: 'gave', t: S.t }, false); } else save(false); } else if (!paused) save(false); Cloud.old = old ? 1 : 0;
+    paused = true; Cloud.ref = null; B.hold(true); B.bye(); clearTimeout(resting); resting = setTimeout(() => B.rest(true), 900); UI.elsewhere(() => resume());
+  }
+  function resume() { clearTimeout(resting); joining = true; window.ShardsBus.rest(false); join('here'); }
+  if (window.ShardsBus) window.ShardsBus.onLine(on => { if (!synced()) return; if (!on) { if (!paused) { Cloud.ref = null; Cloud.state = 'fout'; } } else if (!joining && !paused && api.on) join(); });
+  // the same browser with the game open twice: the tab that opened last plays
+  addEventListener('storage', e => { if (e.key !== TAB || !e.newValue || e.newValue === DEV || paused && !joining || Net.server) return; round++; joining = false; paused = true; Cloud.ref = null; const B = window.ShardsBus; if (B) { B.hold(true); B.bye(); setTimeout(() => B.rest(true), 500); } UI.elsewhere(() => location.reload(), 'tab'); });
+  function watch() {
+    const K = seat(); if (!K) return; K.on(d => { if (d.k === 'gave') { gave[d.dev] = d; return; } if (d.k === 'here') return; if (d.k === 'ask') { if (Cloud.ref && !paused && performance.now() - told > 1500) { told = performance.now(); K.say({ dev: DEV, n: Cloud.n, k: 'here' }, false); save(true); } return; } if (d.dev === DEV || d.off || !Cloud.n || joining && !took || paused && !joining) return; if (d.n > Cloud.n || d.n === Cloud.n && d.dev > DEV) yieldTo(); });
+    let back = 0, told = 0; ShardsSync.ref.onSnapshot(s => { const v = s.exists && s.data(); if (!v || v.dev === DEV || !Cloud.ref || paused) return; if (v.n === undefined) { if (v.t > Cloud.last) yieldTo(1); } else if (v.n > Cloud.n) yieldTo(); else if (v.n < Cloud.n && performance.now() - back > 5000) { back = performance.now(); save(true); } });
+    addEventListener('pagehide', () => { if (!paused && Cloud.ref) K.say({ dev: DEV, n: Cloud.n, off: 1 }, true); }); addEventListener('pageshow', e => { if (e.persisted && !paused && Cloud.ref) K.say({ dev: DEV, n: Cloud.n }, true); });
+  }
   async function cloud(bootT) {
-    if (Net.server) return online(bootT);
+    if (Net.server) return online(bootT); if (seat()) return join('boot');
     try {
       const c = window.claude; if (!c || !c.use) { Cloud.state = 'geen'; return; } const [db, user] = await Promise.all([c.use('db'), c.use('user')]); const id = user && await user.id(); if (!db || !id) { Cloud.state = 'geen'; return; }
       const ref = db.doc('data/users/' + id + '/save'), snap = await ref.get(), d = snap.exists ? snap.data() : null; if (d && d.t > bootT) load(JSON.parse(d.json)); else if (!d && snap.metadata && snap.metadata.fromCache) { Cloud.state = 'fout'; return; }
@@ -430,7 +473,7 @@ const Play = (() => {
   let prev = performance.now(), wall = Date.now(), T = 0, st = 0, ct = 0, skip = 0, last = 0;
   function loop(now) {
     requestAnimationFrame(loop); const w = Date.now(); if (paused) { prev = now; wall = w; return; }
-    if (w - wall > 5000) { catchUp((w - wall) / 1000); prev = now; } wall = w;
+    if (synced()) Cloud.un += Math.min(.25, (now - prev) / 1000); if (w - wall > 5000) { catchUp((w - wall) / 1000); prev = now; } wall = w;
     // 60 pictures a second is enough on a 120 Hz screen, and keeps the phone cool. After a minute without touches half of that, after ten minutes a third
     if (now - prev < 10) return; const rest = now - lastInput; if (rest > 60000 && skip++ % (rest > 600000 ? 3 : 2)) { last = 0; return; } if (last && rest < 60000) Render.pace(now - last); last = now; let dt = Math.min(.25, (now - prev) / 1000); prev = now; T += dt;
     for (let d = dt; d > 0; d -= .05) tick(Math.min(.05, d));
@@ -445,8 +488,8 @@ const Play = (() => {
     let o = null; try { o = JSON.parse(localStorage.getItem(KEY)); } catch (e) { } const hot = window.claude && window.claude.hot; if (!o && hot && hot.data && hot.data.save) o = hot.data.save;
     if (hot && hot.snapshot) hot.snapshot(() => ({ save: JSON.parse(pack()) }));
     const bootT = o && Number.isFinite(o.t) ? o.t : 0; if (o) load(o); else { Render.quality('auto'); UI.log('Welcome to Velmora.', 'good'); }
-    lastInput = performance.now(); Render.player(S, null); cloud(bootT); Net.start(); requestAnimationFrame(loop); addEventListener('visibilitychange', () => { if (document.hidden) save(true); }); addEventListener('pagehide', () => save(true));
+    lastInput = performance.now(); Render.player(S, null); api.on = true; try { localStorage.setItem(TAB, DEV); } catch (e) { } watch(); cloud(bootT); Net.start(); requestAnimationFrame(loop); addEventListener('visibilitychange', () => { if (document.hidden) save('end'); }); addEventListener('pagehide', () => { save('end'); if (window.ShardsBus && window.ShardsBus.bye) window.ShardsBus.bye(); });
   }
-  const api = { people: stepNpcs, ownSpot, readySpecial, fallen, gone, warned, atBeds, beds, poke: (x, y) => { if (Render.pick(x, y).ents.length) tap(x, y); }, cast, gild, coolOf, cool, around, isPulled: e => !!pulled[boxId(e)], lead: () => { npcT = 0; }, yield_, recheck, leave() { paused = true; }, get paused() { return paused; }, rest, byHand, awake, here, RISK, get risky() { return risky; }, soon() { calm = 0; }, touch: () => { lastInput = performance.now(); }, get zones() { return zones; }, npcs, S, P, Cloud, stick, start, setTask, stop, use, walk, travel, jump, save, load, tick, draw, emit, wipe() { load(Core.fresh()); save(true); }, code: () => btoa(unescape(encodeURIComponent(pack()))) };
+  const api = { join, people: stepNpcs, ownSpot, readySpecial, fallen, gone, warned, atBeds, beds, poke: (x, y) => { if (Render.pick(x, y).ents.length) tap(x, y); }, cast, gild, coolOf, cool, around, isPulled: e => !!pulled[boxId(e)], lead: () => { npcT = 0; }, yield_, recheck, leave() { paused = true; }, get paused() { return paused; }, rest, byHand, awake, here, RISK, get risky() { return risky; }, soon() { calm = 0; }, touch: () => { lastInput = performance.now(); }, get zones() { return zones; }, npcs, S, P, Cloud, stick, start, setTask, stop, use, walk, travel, jump, save, load, tick, draw, emit, wipe() { load(Core.fresh()); save(true); }, code: () => btoa(unescape(encodeURIComponent(pack()))) };
   return api;
 })();
