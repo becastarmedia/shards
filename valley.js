@@ -1,0 +1,63 @@
+// Draws your own village: the valley with its hills and trees, and everything you put there. Uses the models of the towns.
+const Valley = (() => {
+  const { merge, shade } = Models, { L, T, S, K } = Shape, V = World.vale, C = h => new THREE.Color(h), g = new THREE.Group(), lit = new THREE.Group(), all = new THREE.Group(), Y = Vale.BASE, touch = matchMedia('(hover:none)').matches; g.add(all, lit); lit.visible = false;
+  // ground of the valley in the colours of each land: grass low, grass high, slope
+  const LAND = { N: ['#6d8a45', '#8aa455', '#6f7a48'], G: ['#4f7a38', '#6b9440', '#4a6a34'], I: ['#8a7f62', '#a0936f', '#6e675a'], T: ['#a3a464', '#c2bd7c', '#a89a72'], F: ['#dfe9ee', '#f4f8fa', '#a9b8c2'], S: ['#8f8a4e', '#b0a860', '#7a7250'], E: ['#6a4a3c', '#8a5c44', '#4c3a36'], H: ['#5c5070', '#74658a', '#443c58'], U: ['#c8a44c', '#e0c068', '#b08a48'] };
+  const TUFT = { N: ['#5c7030', '#a9bb58'], G: ['#3f6a2c', '#86b04a'], I: ['#6f6a4a', '#aaa070'], T: ['#8a8c4c', '#cfc983'], F: ['#9fb4b4', '#f0f6f6'], S: ['#77703a', '#cdb95a'], E: ['#4a2e26', '#a8542e'], H: ['#40344f', '#8a68b0'], U: ['#a88436', '#f0cc68'] };
+  const col = d => TIERS[TIER_OF[d]].col, box = (c, x, y, z, w, h, l, k = 'plank', r) => ['box', c, [x, y, z], [w, h, l], r, k];
+  // two trestles with a log on them, a saw stuck in it and a heap of planks
+  const bench = () => [...[-.75, .75].flatMap(x => [-1, 1].map(q => box('#6b4a2e', x, .42, q * .24, .1, .95, .1, 'plank', [q * .42, 0, 0]))), ['cyl', '#74512f', [0, .92, 0], [.4, 2.5, .4], [0, 0, 1.571], 'bark'], ...[-1.255, 1.255].map(x => ['cyl', '#e2bc80', [x, .92, 0], [.34, .012, .34], [0, 0, 1.571]]), ...[0, 1, 2, 3].map(i => box(i % 2 ? '#c99a62' : '#b98a54', -.05 + i % 2 * .1, .06 + i * .09, 0, 1.15, .07, .34)), ...[0, 1, 2].map(i => ['rk' + i, '#d9b878', [.4 + i * .16, .03, .3 - i * .22], [.3, .08, .26]])];
+  const path = i => { const l = []; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { const q = (a * 3 + b * 5 + i) % 4; l.push(['rk' + q % 3, ['#a39c8e', '#918a7e', '#aba595', '#8a8478'][q], [(a - 1) * .66 + (b % 2) * .08, .03, (b - 1) * .66 + (a % 2) * .06], [.78 - q * .04, .11, .74 - q % 2 * .08], [0, q * .8, 0], 'rock']); } return l; };
+  // a statue in old gold of a creature, made from its own model as it stands
+  function statue(id) {
+    const g = Models.mob(MOB[id]).g, P = [], v = new THREE.Vector3(), c = new THREE.Color(), Q = [], gold = C('#d9a441'); g.updateMatrixWorld(true);
+    g.traverse(m => { if (!m.isMesh || m.material.transparent) return; const p = m.geometry.attributes.position, q = m.geometry.attributes.color, I = m.geometry.index, n = I ? I.count : p.count; if (m.isSkinnedMesh) m.skeleton.update(); for (let i = 0; i < n; i++) { const j = I ? I.getX(i) : i; if (m.isSkinnedMesh) m.boneTransform(j, v); else v.fromBufferAttribute(p, j); v.applyMatrix4(m.matrixWorld); P.push(v.x, v.y, v.z); const k = q ? q.getX(j) * .35 + q.getY(j) * .5 + q.getZ(j) * .15 : .6; c.copy(gold).multiplyScalar(.62 + Math.min(1, q && q.normalized && q.array instanceof Uint8Array && k > 1 ? k / 255 : k) * .6); Q.push(c.r, c.g, c.b); } });
+    const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(Q, 3)); o.computeBoundingBox(); const b = o.boundingBox, s = Math.min(1.9 / (b.max.y - b.min.y), 3.1 / Math.max(b.max.x - b.min.x, b.max.z - b.min.z)); o.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); o.scale(s, s, s); o.translate(0, .86, 0); o.computeVertexNormals(); const x = []; for (let i = 0; i < P.length; i += 3) x.push(P[i], P[i + 1], K.metal); o.setAttribute('tx', new THREE.Float32BufferAttribute(x, 3)); return o;
+  }
+  const foot = d => Models.merge([L('#8f897c', [[-.2, 1.05], [.16, 1.02], [.2, .84], [.7, .78], [.74, .92], [.86, .9]], { sides: 8, k: 'rock' }), box(col(d), 0, .46, .78, .7, .3, .08, 'metal')]);
+  const OWN = { path: n => path(n % 3), wall: (n, s) => Town.KIT.wall(s), tower: (n, s) => Town.KIT.tower(s), monument: (n, s) => Town.KIT.monument(s), lamp: () => Town.KIT.lamp, bench: () => Town.KIT.bench, well: () => Town.KIT.well, plots: () => [0, 1, 2, 3, 4, 5].flatMap(i => [box('#5f4229', (i % 3 - 1) * 3.75, .1, (i < 3 ? -1 : 1) * 1.65, 3, .24, 2.3, 'ground'), ...[-1, 1].map(q => box('#8a6238', (i % 3 - 1) * 3.75, .18, (i < 3 ? -1 : 1) * 1.65 + q * 1.15, 3.2, .3, .12))]) };
+  const cups = {}, trophy = d => cups[d] || (cups[d] = Town.join([[foot(d), 0, 0, 0, 0], [statue(Vale.BOSS[d]), 0, 0, 0, 0]]));
+  // the shape of one thing, standing in the origin
+  const shape = (t, sty, n = 0) => t.k === 'trophy' ? trophy(Vale.BOSS[sty] ? sty : 'N') : Town.once(['vale', t.id, sty, t.k === 'path' ? n % 3 : 0].join(), () => t.st === 'work' ? bench() : t.st ? Models.STAT[t.st](t.st === 'bank' ? 0 : sty) : t.line ? Props.LINE[t.line](t.w) : t.k ? OWN[t.k](n, sty) : Props.P[t.p]({ id: 'village', d: sty, size: 1 }, col(sty)));
+  const house = h => Town.build({ vale: 1, d: h.sty, great: h.big, houses: [{ ...h, no: h.n }], walls: [], props: [], lines: [] });
+  // one thing on its own: what you hold in your hands while you look for a place
+  function model(id, sty, n) { const t = Vale.T[id]; if (t.h === undefined) return shape(t, sty, n); const [A, B] = house({ id, n, kind: t.h === 'town' ? 1 : t.h, big: t.h === 'town' ? 1 : 0, sty, w: t.w, l: t.l, x: 0, y: 0, z: 0, ry: 0, room: { L: [] } }); return Town.join([...A, ...B]); }
+
+  const solid = (o, mat = Shape.HOUSE) => { const m = new THREE.Mesh(o, mat); if (mat === Shape.HOUSE) m.customDepthMaterial = Shape.HOUSE_DEPTH; m.castShadow = m.receiveShadow = true; return m; }, X0 = V.mid[0], Z0 = V.mid[1], dummy = new THREE.Object3D(), tuft = {}, h2 = (a, b) => World.hash(a, b);
+  let ground = null, wood = null, made = '', woods = '';
+  function drop(o) { if (!o) return; g.remove(o); o.traverse(m => { if (m.isInstancedMesh) m.dispose(); else if (m.geometry) m.geometry.dispose(); }); }
+  function earth(d) {
+    const R = 48, st = 1.5, n = R * 2 / st, P = [], N = [], Q = [], X = [], I = [], a = C(LAND[d][0]), b = C(LAND[d][1]), s = C(LAND[d][2]), dirt = C('#9c7d52'), c = C('#fff'), at = Vale.lift;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const x = i * st - R, z = j * st - R, y = at(x, z), u = at(x - 1, z) - at(x + 1, z), v = at(x, z - 1) - at(x, z + 1), l = Math.hypot(u, 2, v); P.push(x + X0, y, z + Z0); N.push(u / l, 2 / l, v / l); c.copy(a).lerp(b, World.noise(x * .2 + 5, z * .2)).lerp(s, Math.min(.85, Math.hypot(u, v) * .5)); const w = Math.abs(x + Math.sin(z * .3) * .7); if (z > 6 && z < 27) c.lerp(dirt, Math.max(0, Math.min(1, 1.9 - w)) * .7); c.multiplyScalar(.95 + h2(i, j) * .1); Q.push(c.r, c.g, c.b); X.push(x, z, 9); if (i < n && j < n) { const k = j * (n + 1) + i, q = k + n + 1; h2(i, j) > .5 ? I.push(k, q, k + 1, k + 1, q, q + 1) : I.push(k, q, q + 1, k, q + 1, k + 1); } }
+    const o = new THREE.BufferGeometry(); for (const [k, l] of [['position', P], ['normal', N], ['color', Q], ['tx', X]]) o.setAttribute(k, new THREE.Float32BufferAttribute(l, 3)); o.setIndex(I); const m = new THREE.Mesh(o, Models.MAT); m.receiveShadow = true; return m;
+  }
+  function many(o, l, mat, shadow = true) { const m = new THREE.InstancedMesh(o, mat, l.length); m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = shadow && mat === Models.MAT; if (mat !== Models.MAT) m.customDepthMaterial = Shape.DEPTH; l.forEach((e, i) => { dummy.position.set(X0 + e.x, Vale.lift(e.x, e.z) - .06, Z0 + e.z); dummy.rotation.set(0, e.ry, 0); dummy.scale.setScalar(e.s); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); }); return m; }
+  // trees that still stand, trees on the hills, and grass where nothing is built
+  function green(d) {
+    const G = new THREE.Group(), hill = []; for (let i = 0; i < 90 && hill.length < 54; i++) { const a = i * 2.399, r = 30.5 + h2(i, 3) * 9, x = Math.sin(a) * r * 1.08, z = Math.cos(a) * r * 1.08; if (Vale.edge(x, z) > 29.5) hill.push({ x, z, ry: i, s: .9 + h2(i, 7) * .7 }); }
+    const [w, l] = Models.tree(d), trees = [...V.woods, ...hill]; G.add(many(w, trees, Models.MAT)); if (l) G.add(many(l, trees, Shape.LEAF));
+    const [lo, hi] = TUFT[d], card = (r, o) => ({ cell: 'grass', c: lo, top: hi, foot: 1, p: [o, 0, o * .5], w: .95, h: .62, r: [0, r, 0], n: [.1, 1, .1] }), t = []; for (let i = 0; i < (touch ? 520 : 1100); i++) { const x = (h2(i, 1) - .5) * 56, z = (h2(i, 2) - .5) * 56, X = Math.round(x + X0), Z = Math.round(z + Z0); if (World.noise(x * .3 + 9, z * .3) < .42 || World.isBlocked(X, Z) || World.roomAt(X, Z) || V.houses.some(q => { const [u, v] = World.inHouse(q, x + X0, z + Z0); return Math.abs(u) < 1.2 && v > 0 && v < q.l / 2 + 1.9; }) || Math.abs(x) < 2 && z > 5 || V.things.some(q => q.t.flat && Math.hypot(q.x - X0 - x, q.z - Z0 - z) < 1.5)) continue; t.push({ x, z, ry: i, s: .6 + h2(i, 5) * .7 }); }
+    G.add(many(tuft[d] = tuft[d] || Shape.cards([card(0, 0), card(1.05, .05), card(2.1, -.05)]), t, Shape.GRASS, false)); return G;
+  }
+  function dropGreen() { if (wood) { g.remove(wood); wood.traverse(m => { if (m.isInstancedMesh) m.dispose(); }); wood = null; } }
+
+  // build the picture of the village again. skip = number of the thing in your hands
+  function draw(vil, skip) {
+    V.set(vil, skip); if (made !== vil.l) { made = vil.l; drop(ground); g.add(ground = earth(vil.l)); }
+    dropGreen(); g.add(wood = green(vil.l)); for (const o of [all, lit]) for (const m of o.children.slice()) { o.remove(m); m.geometry.dispose(); }
+    const A = [], B = [], low = []; for (const h of V.houses) { const [a, b] = house(h); A.push(...a); B.push(...b); } for (const q of V.things) if (q.t.k !== 'plots') (q.t.st === 'work' || q.t.line ? low : A).push([shape(q.t, q.sty, q.n), q.x, Y + (q.t.flat ? .005 : 0), q.z, q.ry]);
+    if (A.length) for (const p of Town.pieces(Town.join(A))) all.add(solid(p)); if (low.length) all.add(solid(Town.join(low), Models.MAT)); /* low things never hide you, so nothing is cut out of them */ if (B.length) lit.add(new THREE.Mesh(Town.join(B), Shape.HOUSE)); paint();
+    for (const e of V.beds) e.key = null; try { Play.beds(true); } catch (e) { /* the game is still starting: the beds follow by themselves */ }
+  }
+  // the minimap shows your own village as well
+  function paint() {
+    const m = Render && Render.map; if (!m) return; const q = m.getContext('2d'), Z = V.Z, H = World.HALF, c = LAND[V.look]; q.save(); q.beginPath(); q.rect(Z.x + H - 3, Z.z + H - 3, Z.s + 6, Z.s + 6); q.clip(); q.fillStyle = c[2]; q.fillRect(Z.x + H - 3, Z.z + H - 3, Z.s + 6, Z.s + 6); q.fillStyle = c[0]; q.fillRect(X0 + H - 27, Z0 + H - 27, 54, 54); q.fillStyle = c[1]; const R = V.land / 2; q.fillRect(X0 + H - R, Z0 + H - R, R * 2, R * 2); q.fillStyle = shade(c[0], .6); for (const e of V.woods) q.fillRect(X0 + H + e.x, Z0 + H + e.z, 1.6, 1.6);
+    for (const o of [...V.things, ...V.houses]) { const t = Vale.T[o.t ? o.t.id : o.id]; q.save(); q.translate(o.x + H + .5, o.z + H + .5); q.rotate(-o.ry); q.fillStyle = t.flat ? '#a39c8e' : t.h !== undefined ? '#8a4a34' : t.line || t.k === 'wall' ? '#4a3a2c' : '#c99a62'; q.fillRect(-t.w / 2, -Math.max(.8, t.l) / 2, t.w, Math.max(.8, t.l)); q.restore(); } q.restore();
+  }
+  // the gate: two old stones with a beam across, and light in between
+  function gate(e) {
+    const o = new THREE.Group(), l = []; for (const q of [-1, 1]) l.push(L('#8f897c', [[-.4, .5], [.5, .42], [1.6, .36], [2.7, .3], [2.9, .38]], { sides: 6, k: 'rock', jit: .07, p: [q * 1.5, 0, 0], seed: q + 2 }), ['rk1', '#6f8f45', [q * 1.7, .12, .3], [.8, .36, .7], , 'moss'], ['oct', '#ffd76a', [q * 1.5, 2.2, .4], [.2, .3, .14], , 'glow']); l.push(T('#74512f', [[-2.3, 3, 0, .2], [0, 3.22, 0, .24], [2.3, 3, 0, .2]], { n: 8, k: 'bark' }), ...[-.9, 0, .9].map((x, i) => ['ball', i % 2 ? '#7fae4a' : '#5c8a3e', [x, 3.34, .05], [.9, .4, .6], , 'moss']), box('#8a6238', 0, 2.62, .12, 1.7, .5, .1), ['oct', '#7fdc9a', [0, 2.62, .2], [.24, .34, .1], , 'glow'], ...[-.55, 0, .55].map((x, i) => ['rk' + i, '#a39c8e', [x, .04, .2 + i % 2 * .5], [.8, .14, .7], , 'rock']));
+    const m = Models.mesh(l), veil = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.5, 6, 6), new THREE.MeshBasicMaterial({ color: '#bff0a8', transparent: true, opacity: .34, side: THREE.DoubleSide, depthWrite: false })); veil.position.y = 1.35; o.add(m, veil); o.userData.tick = T => { veil.material.opacity = .28 + Math.sin(T * 1.6) * .08; veil.scale.x = 1 + Math.sin(T * 1.1) * .02; }; return o;
+  }
+  return { g, lit, draw, paint, gate, model, LAND, scene: up => { if (!made) draw(Play.S.vil); return { g, k: up.k, sky: up, vale: 1 }; } };
+})();
