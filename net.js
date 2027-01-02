@@ -7,7 +7,8 @@ const Net = (() => {
   const num = (v, lo, hi) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
   const tagOf = t => typeof t === 'string' && /^[0-9a-f]{10}$/.test(t) ? t : undefined, Vis = () => typeof Visit === 'undefined' ? null : Visit;   // whose village somebody is in, and who they are for their friends
   function read(p) {
-    if (!p || typeof p !== 'object') return null; const n = cleanName(p.n); if (n.length < 2) return null; const g = Array.isArray(p.g) ? p.g : [];
+    if (!p || typeof p !== 'object') return null; if (p.a === 'dance') p = { ...p, t: null, g: Array.isArray(p.g) ? p.g.map((v, i) => i === 3 ? null : v) : p.g, u: Array.isArray(p.u) ? p.u.map((v, i) => i === 2 ? null : v) : p.u };      // dancing is done with empty hands
+    const n = cleanName(p.n); if (n.length < 2) return null; const g = Array.isArray(p.g) ? p.g : [];
     return { n, x: num(p.x, -952, 952), z: num(p.z, -952, 952), w: num(p.w, -10, 10), a: ACTS.includes(p.a) ? p.a : 'idle', t: TOOLS.includes(p.t) ? p.t : null, g: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => (i < 6 ? METALS : TIERS)[g[i]] ? +g[i] : null), u: [0, 1, 2, 3, 4, 5].map(i => Array.isArray(p.u) && Number.isInteger(p.u[i]) && TIERS[p.u[i]] ? p.u[i] : null), h: typeof p.t === 'string' && Object.hasOwn(ARMS, p.t) && GEAR[p.t].base && Number.isInteger(p.h) && ladder(p.t)[p.h] ? p.h : null, y: p.y === 'staff' || p.y === 'bow' ? p.y : 'sword', l: Math.round(num(p.l, 1, 200)), tl: Math.round(num(p.tl, 1, 5000)), o: cleanLook(p.o), c: cleanHue(p.c), s: num(p.s, 0, 1e12), k: Object.hasOwn(Wild.PET, p.k) ? p.k : null, kl: Number.isInteger(p.kl) && p.kl > 0 && p.kl <= Wild.TOP ? p.kl : 1, v: tagOf(p.v), f: tagOf(p.f), x2: Relic.read(p.x2), i: p.i === 1, m: Array.isArray(p.m) ? [num(p.m[0], 0, 1e9), cleanChat(p.m[1])] : [0, ''] };
   }
   function here(id, raw) {

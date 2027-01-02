@@ -18,7 +18,7 @@ const Core = (() => {
   function fresh() {
     const xp = {}; for (const k in SKILLS) xp[k] = 0;
     return { v: 1, t: Date.now(), xp, coins: 0, bag: [], bagSize: 28, bank: {}, kit: 1, gear: { pick: 0, axe: 0, rod: 0 }, shards: {}, bless: {}, domain: null, faction: null, cnt: {}, q: {}, qd: {}, qc: {}, track: null, codex: {},
-      style: 'attack', melee: 'attack', spell: null, hp: 12, task: null, buff: null, pos: [0, 5], map: 4, mt: 1, open: [], box: {}, made: 0, tut: [0, 0, 0, 0], les: {}, way: { N: 1 }, opt: { sound: 1, sfx: 100, music: 50, gfx: 'auto', autogear: 1 }, played: 0, name: '', look: cleanLook(), prism: 0, arm: {}, slots: ['burst', null, null, null, null], meal: null, hush: { t: [], b: 0, k: 0 }, nv: 2, cv: 2, vil: Vale.fresh(), rel: Relic.fresh(), fest: Fest.fresh(), ...Wild.fresh() };
+      style: 'attack', melee: 'attack', spell: null, hp: 12, task: null, buff: null, pos: [0, 5], map: 4, mt: 1, open: [], box: {}, made: 0, tut: [0, 0, 0, 0], les: {}, way: { N: 1 }, opt: { sound: 1, sfx: 100, music: 50, gfx: 'auto', autogear: 1 }, played: 0, name: '', look: cleanLook(), prism: 0, arm: {}, slots: ['burst', null, null, null, null], meal: null, hush: { t: [], b: 0, k: 0 }, nv: 2, cv: 2, vil: Vale.fresh(), own: {}, rel: Relic.fresh(), fest: Fest.fresh(), ...Wild.fresh() };
   }
   // what a newer version of the game has put in the save and this one does not know: carried along unchanged, up to a limit
   const KNOWN = new Set([...Object.keys(fresh()), 'cards', 'kit', 'box']);
@@ -46,7 +46,7 @@ const Core = (() => {
     for (const id in o.q || {}) { const d = questDef(id), a = o.q[id]; if (d && !s.qd[id] && Array.isArray(a) && Object.keys(s.q).length < 30) s.q[id] = d.tale && !Number.isFinite(a[3]) ? [0, 0, 0, luck()] : [Math.floor(n(a[0], 0, d.steps.length, 0)), Math.floor(n(a[1], 0, 1e4, 0)), Math.floor(n(a[2], 0, 4095, 0)), Math.floor(n(a[3], 0, 996, 0))]; }
     for (const id in o.qc || {}) if (questDef(id)) s.qc[id] = Math.floor(n(o.qc[id], 0, 9, 0));
     if (s.q[o.track]) s.track = o.track; for (const k in o.codex || {}) if (STONES[k] || MYSTIC.some(m => m.id === k)) s.codex[k] = 1;
-    if (['attack', 'strength', 'defence', 'archery', 'magic'].includes(o.style)) s.style = o.style; if (['attack', 'strength', 'defence'].includes(o.melee)) s.melee = o.melee; if (TIERS[o.spell]) s.spell = +o.spell;
+    for (const g in SLOTS) if (o.own && o.own[g]) s.own[g] = 1; if (['attack', 'strength', 'defence', 'archery', 'magic'].includes(o.style)) s.style = o.style; if (['attack', 'strength', 'defence'].includes(o.melee)) s.melee = o.melee; if (TIERS[o.spell]) s.spell = +o.spell;
     const T = o.task;
     if (T && ((T.k === 'gather' && GATHER[T.kind] && ladder(T.kind)[T.t]) || (T.k === 'fight' && MOB[T.id] && !MOB[T.id].manual) || (T.k === 'craft' && RECIPES[T.id]))) s.task = T.k === 'gather' ? { k: T.k, kind: T.kind, t: +T.t } : T.k === 'craft' && T.n > 0 ? { k: T.k, id: T.id, n: Math.min(999, Math.floor(T.n)) } : { k: T.k, id: T.id };
     if (o.buff) s.buff = { m: n(o.buff.m, 0, 1, 0), left: n(o.buff.left, 0, 3600, 0) };
@@ -115,7 +115,7 @@ const Core = (() => {
     const r = RECIPES[id], [k, t] = parseItem(id); if (rnd() < Wild.perk(s, 'save_' + r.skill)) ev.saved = 1; else r.inp.forEach(([i, n]) => take(s, i, n)); if (r.shards) s.shards[r.shards[0]] -= r.shards[1];
     if ((k === 'food' || k === 'dish') && rnd() < Math.max(0, .3 - (lv(s, 'cooking') - r.req) * .025) * (1 - Wild.perk(s, 'burn'))) { ev.burnt = (ev.burnt || 0) + 1; addXp(s, 'cooking', r.xp * .2, ev); return false; }
     const out = r.out || 1; toBank(s, id, out); got(ev, id, out); count(s, id, out); if (k === 'pot') count(s, 'brew'); addXp(s, r.skill, r.xp, ev); Wild.work(s, r.skill, ev);
-    if (GEAR[k] && s.opt.autogear && !s.rel.on[GEAR[k].slot] && t > (s.gear[GEAR[k].slot] ?? -1) && canEquip(s, id)) { equip(s, id); ev.equip = id; }
+    if (GEAR[k] && s.opt.autogear && !s.own[GEAR[k].slot] && !s.rel.on[GEAR[k].slot] && t > (s.gear[GEAR[k].slot] ?? -1) && canEquip(s, id)) { equip(s, id); ev.equip = id; }
     return true;
   }
   // cooked by your own hand at the fire: three moments, hits = how many you got right. Three makes a fine dish, none burns it.
@@ -129,7 +129,14 @@ const Core = (() => {
     if (!canEquip(s, id) || !have(s, id)) return false; const [k, t] = parseItem(id), sl = GEAR[k].slot; take(s, id, 1);
     if (s.rel.on[sl]) delete s.rel.on[sl]; else if (s.gear[sl] != null) toBank(s, k + s.gear[sl]); else if (GEAR[k].base) s.arm[GEAR[k].base] = k; s.gear[sl] = t; return true;
   }
-  function unequip(s, sl) { const k = Object.keys(GEAR).find(g => GEAR[g].slot === sl); if (s.rel.on[sl]) return Relic.off(s, sl); if (!GEAR[k].set || s.gear[sl] == null) return false; toBank(s, k + s.gear[sl]); delete s.gear[sl]; return true; }
+  function unequip(s, sl) { const k = Object.keys(GEAR).find(g => GEAR[g].slot === sl); if (s.rel.on[sl]) return Relic.off(s, sl); if (!canStrip(sl) || s.gear[sl] == null) return false; toBank(s, k + s.gear[sl]); delete s.gear[sl]; return true; }
+  // what the player picks by hand stays on: s.own remembers the places where the best is not wanted. Picking the best there gives the choice back to the game
+  const canStrip = sl => { const k = Object.keys(GEAR).find(g => GEAR[g].slot === sl); return !!GEAR[k].set || ['helm', 'body', 'shield'].includes(sl); };
+  const owned = (s, k) => ladder(k).map((_, t) => t).filter(t => have(s, k + t) || s.gear[GEAR[k].slot] === t && !s.rel.on[GEAR[k].slot]);
+  function pick(s, k, t) {
+    const sl = GEAR[k].slot; if (t == null) { const was = s.gear[sl] != null && unequip(s, sl); if (was && s.gear[sl] != null) unequip(s, sl); if (was) s.own[sl] = 1; return !!was; }
+    if (s.gear[sl] !== t || s.rel.on[sl]) { if (!equip(s, k + t)) return false; } if (owned(s, k).some(q => q > t && canEquip(s, k + q))) s.own[sl] = 1; else delete s.own[sl]; return true;
+  }
   // ---- combat ----
   const ar = (g, a, b) => g == null ? 0 : a + b * g, mt = g => g == null ? null : power('sword', g);      // mt: the strength of a piece of metal gear
   const mode = s => s.style === 'archery' ? 'bow' : s.style === 'magic' ? 'staff' : 'sword';
@@ -189,7 +196,7 @@ const Core = (() => {
     if (m.drop) receive(s, m.drop[0], m.drop[1], ev, sink);
     if (m.boss) for (const r of RING) addShard(s, r, 10 * dbl, ev); else addShard(s, d === 'N' ? RING[ri(0, 7)] : d, (m.manual ? ri(18, 26) : m.champ ? ri(8, 14) : ri(1, 2)) * dbl, ev);
     if (rnd() < (m.manual ? 1 : m.champ ? .8 : .3)) { const k = DROP_STUFF[ri(0, 5)]; receive(s, dropId(k, m.t), (m.manual ? ri(8, 14) : m.champ ? ri(3, 6) : ri(1, 2)) * (/arrow|rune/.test(k) ? 8 : 1), ev, 'bank'); }
-    if (rnd() < (m.manual ? 1 : m.champ ? .2 : .02) * prey) { const k = DROP_GEAR[ri(0, DROP_GEAR.length - 1)], id = dropId(k, m.t), t = parseItem(id)[1]; receive(s, id, 1, ev, sink); (ev.rare = ev.rare || []).push(id); Wild.write(s, 'd:' + id, ev); if (s.opt.autogear && !s.rel.on[GEAR[k].slot] && t > (s.gear[GEAR[k].slot] ?? -1) && canEquip(s, id)) { equip(s, id); ev.equip = id; } }
+    if (rnd() < (m.manual ? 1 : m.champ ? .2 : .02) * prey) { const k = DROP_GEAR[ri(0, DROP_GEAR.length - 1)], id = dropId(k, m.t), t = parseItem(id)[1]; receive(s, id, 1, ev, sink); (ev.rare = ev.rare || []).push(id); Wild.write(s, 'd:' + id, ev); if (s.opt.autogear && !s.own[GEAR[k].slot] && !s.rel.on[GEAR[k].slot] && t > (s.gear[GEAR[k].slot] ?? -1) && canEquip(s, id)) { equip(s, id); ev.equip = id; } }
   }
   // a chest below the ground: coins, shards, supplies, and now and then something to wear. lv: the levels of the place, t: its land
   function chest(s, lv, t, ev) {
@@ -281,7 +288,7 @@ const Core = (() => {
     ev.used = s.task ? ev.sec : Math.max(0, ev.sec - left);      // how long the job went on
     return ev;
   }
-  return { get more() { return more; }, set more(v) { more = v; }, dpsOf, hurtP, receive, chest, IDLE, MAX_LV, XP_AT, OFFLINE_CAP, levelOf, fresh, clean, lv, maxHp, total, combat, bl, xpMult, addXp, count, have, take, toBank, withdraw, bagFull, deposit, gatherTime, gather, craftTime, canCraft, maxCraft, craft, canEquip, equip, unequip, meal, learn, handCook, spellPower, canCast, payCast, spellHit, dine, goldFor, suit, worn, need, guard,
+  return { get more() { return more; }, set more(v) { more = v; }, dpsOf, hurtP, receive, chest, IDLE, MAX_LV, XP_AT, OFFLINE_CAP, levelOf, fresh, clean, lv, maxHp, total, combat, bl, xpMult, addXp, count, have, take, toBank, withdraw, bagFull, deposit, gatherTime, gather, craftTime, canCraft, maxCraft, craft, canEquip, pick, owned, canStrip, equip, unequip, meal, learn, handCook, spellPower, canCast, payCast, spellHit, dine, goldFor, suit, worn, need, guard,
     stats, arm, slot, armed, setArm, armHit, mode, setMode, ammo, loose, mobStats, hitP, hurtP, playerHit, mobHit, loot, bestFood, eat, drink, foodTier, foodCost, bagCost, buyFood, buyBag, sell, stock, price, offer, buy, blessCost, blessReq, blessUp, zoneHit, questOpen, questReady, questStep, questStart, questDrop, questHit, questFinds, questFind, questBag, questSpot, questBack, questFinish, codexAdd, offline, choose };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -154,6 +154,7 @@
     try { return localStorage.getItem(CODE_KEY) || ''; } catch (e) { return ''; }
   }
   function setCode(code) {
+    seatNow = undefined;
     try {
       if (code) localStorage.setItem(CODE_KEY, pretty(code));
       else localStorage.removeItem(CODE_KEY);
