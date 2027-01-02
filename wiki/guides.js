@@ -15,6 +15,7 @@ Each land is made for a certain level. You can walk anywhere from the start, but
 ## Good habits
 - **Bank often.** Whatever you put in one bank comes out in all of them.
 - **Carry food.** Your character eats by itself when health runs low, as long as there is food in the bag.
+- **Wear what you like.** Under Gear, tap Change to see everything you have for that place, also lower metals, or put on a whole set at once. What you choose stays on. Pick your best piece again, and the game goes back to putting on better gear by itself.
 - **Use your shards.** Creatures and rocks give shards of the eight domains. At the [[Prism Altar]] they turn into bonuses that stay forever.
 - **Put it to work when you leave.** Pick something to gather, and your character goes on without you. See [[Idle guide]].
 - **Finish quests.** Some of them give an [[Effects|effect]] for your gear, or a pet.
