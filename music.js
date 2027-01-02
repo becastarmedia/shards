@@ -28,7 +28,8 @@ const Music = (() => {
     loading = id;
     try { if (!urls[id]) urls[id] = URL.createObjectURL(new Blob([await (await fetch(FILES[id])).arrayBuffer()], { type: 'audio/webm' })); } catch (e) { rest = REST; loading = ''; return; }
     if (!el) { el = new Audio(); el.onended = () => { if (el.duration < 60 && !again) { again = true; el.play().catch(() => { }); return; } now = ''; intro = false; rest = REST; }; }
-    el.src = urls[id]; now = id; again = false; gain = 0; loading = ''; tick();
+    el.src = urls[id]; for (const k of Object.keys(urls)) if (k !== id && Object.keys(urls).length > 3) { URL.revokeObjectURL(urls[k]); delete urls[k]; }   // only the last three tunes stay in memory
+    now = id; again = false; gain = 0; loading = ''; tick();
   }
   function tick() {
     const t = performance.now(), dt = Math.min(1, (t - last) / 1000); last = t; if (!Play.S || loading) return;

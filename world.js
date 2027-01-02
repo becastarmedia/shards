@@ -355,12 +355,19 @@ const World = (() => {
 
   // A*: 8 directions, stops as soon as the target is within `reach` tiles; otherwise returns the path to the closest tile found.
   const G = new Float32Array(N * N), FROM = new Int32Array(N * N), MARK = new Uint32Array(N * N), DONE = new Uint32Array(N * N); let stamp = 0;
+  // is the target walled in? A short look around it tells, so the search does not have to walk everywhere first
+  function shut(tx, tz, sx, sz, reach) {
+    if (!inside(tx, tz)) return true; stamp++; const l = []; for (let b = -reach; b <= reach; b++) for (let a = -reach; a <= reach; a++) if (!isBlocked(tx + a, tz + b)) { l.push(tx + a, tz + b); MARK[idx(tx + a, tz + b)] = stamp; }
+    for (let i = 0; i < l.length && i < 1600; i += 2) { const x = l[i], z = l[i + 1]; if (x === sx && z === sz) return false; for (const [a, b] of DIR) if (!isBlocked(x + a, z + b)) { const q = idx(x + a, z + b); if (MARK[q] !== stamp) { MARK[q] = stamp; l.push(x + a, z + b); } } } return l.length < 1600;
+  }
   function path(sx, sz, tx, tz, reach = 0) {
+    // a spot between the tiles can never be reached exactly: aim for a whole tile, or the search runs over the whole world (that froze the game at the end of Shardfest)
+    sx = Math.round(sx); sz = Math.round(sz); tx = Math.round(tx); tz = Math.round(tz); const most = shut(tx, tz, sx, sz, reach) ? 20000 : 1200000;
     stamp++; const heap = [], push = (f, k) => { let i = heap.length; heap.push([f, k]); while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= f) break; heap[i] = heap[p]; i = p; } heap[i] = [f, k]; };
     const pop = () => { const r = heap[0], l = heap.pop(); if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= l[0]) break; heap[i] = heap[c]; i = c; } heap[i] = l; } return r; };
     const cheb = (x, z) => Math.max(Math.abs(x - tx), Math.abs(z - tz)), H = (x, z) => { const a = Math.abs(x - tx), b = Math.abs(z - tz); return Math.max(a, b) + .414 * Math.min(a, b); };
     const s = idx(sx, sz); G[s] = 0; FROM[s] = -1; MARK[s] = stamp; push(H(sx, sz), s); let best = s, bh = H(sx, sz), hit = -1, n = 0;
-    while (heap.length && n++ < 1200000) {
+    while (heap.length && n++ < most) {
       const k = pop()[1]; if (DONE[k] === stamp) continue; DONE[k] = stamp; const x = k % N - HALF, z = Math.floor(k / N) - HALF, h = H(x, z);
       if (h < bh) { bh = h; best = k; } if (cheb(x, z) <= reach) { hit = k; break; }
       for (const [a, b, c] of DIR) { const X = x + a, Z = z + b; if (isBlocked(X, Z) || (a && b && (isBlocked(x + a, z) || isBlocked(x, z + b)))) continue; const q = idx(X, Z), g = G[k] + c; if (MARK[q] !== stamp || g < G[q]) { G[q] = g; FROM[q] = k; MARK[q] = stamp; push(g + H(X, Z), q); } }

@@ -3,8 +3,8 @@
 <meta name="description" content="An idle RPG in a shared world: train skills, fight bosses, build a village and trade at the Great Market."><meta property="og:type" content="website"><meta property="og:title" content="Shards Idle: Train skills. Trade. Play together."><meta property="og:description" content="An idle RPG in a shared world: train skills, fight bosses, build a village and trade at the Great Market."><meta property="og:image" content="https://becastarmedia.github.io/shards/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:url" content="https://becastarmedia.github.io/shards/"><meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<link rel="stylesheet" href="fonts.css?v=0.52">
-<link rel="stylesheet" href="style.css?v=0.52"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"></head><body>
+<link rel="stylesheet" href="fonts.css?v=0.53">
+<link rel="stylesheet" href="style.css?v=0.53"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"></head><body>
 <canvas id="c" aria-label="The game world"></canvas><div id="fx" aria-hidden="true"></div><div id="point" aria-hidden="true" hidden><svg viewBox="0 0 40 44" width="46" height="50"><path d="M13 3h14v17h10L20 41 3 20h10z" fill="#ffd23a" stroke="#1a1408" stroke-width="3" stroke-linejoin="round"/></svg></div><div id="pipsay" aria-hidden="true" hidden></div>
 <div id="top"><div id="task" hidden><span class="i"></span><div><b></b><small></small><span class="bar"><i></i></span></div><button class="b" data-act="stop">Stop</button></div><div id="tut" role="status" hidden></div><button id="goal" hidden></button><p id="hover"></p></div>
 <div id="foe" hidden><span class="i"></span><div><b></b><small></small><span class="bar"><i></i></span></div></div>
@@ -15,70 +15,70 @@
 <div id="menu" hidden></div>
 <div id="else" hidden><div><h2>You are playing on another device</h2><p>The game is paused here, so your progress does not get mixed up.</p><button class="b">Play here</button></div></div>
 <div id="load"><img src="art/name.webp" alt="Shards Velmora" width="900" height="364"><p id="lt">Building the world…</p></div>
-<script src="mqtt.min.js?v=0.52"></script>
-<script src="shim.js?v=0.52"></script>
-<script src="three.min.js?v=0.52"></script>
-<script src="data.js?v=0.52"></script>
-<script src="places.js?v=0.52"></script>
-<script src="plans.js?v=0.52"></script>
-<script src="cities.js?v=0.52"></script>
-<script src="ways.js?v=0.52"></script>
-<script src="lore.js?v=0.52"></script>
-<script src="people.js?v=0.52"></script>
-<script src="quests.js?v=0.52"></script>
-<script src="tales.js?v=0.52"></script>
-<script src="rooms.js?v=0.52"></script>
-<script src="castle.js?v=0.52"></script>
-<script src="folk.js?v=0.52"></script>
-<script src="vale.js?v=0.52"></script>
-<script src="bazaar.js?v=0.52"></script><script src="delve.js?v=0.52"></script><script src="duel.js?v=0.52"></script><script src="fest.js?v=0.52"></script>
-<script src="wild.js?v=0.52"></script>
-<script src="relic.js?v=0.52"></script>
-<script src="core.js?v=0.52"></script>
-<script src="land.js?v=0.52"></script>
-<script src="world.js?v=0.52"></script>
-<script src="shape.js?v=0.52"></script>
-<script src="anim.js?v=0.52"></script>
-<script src="beast.js?v=0.52"></script>
-<script src="fauna.js?v=0.52"></script>
-<script src="skindata.js?v=0.52"></script><script src="babydata.js?v=0.52"></script>
-<script src="skins.js?v=0.52"></script>
-<script src="models.js?v=0.52"></script>
-<script src="creatures.js?v=0.52"></script>
-<script src="furn.js?v=0.52"></script>
-<script src="town.js?v=0.52"></script>
-<script src="city.js?v=0.52"></script>
-<script src="props.js?v=0.52"></script>
-<script src="wayside.js?v=0.52"></script>
-<script src="site.js?v=0.52"></script>
-<script src="nest.js?v=0.52"></script>
-<script src="keep.js?v=0.52"></script>
-<script src="valley.js?v=0.52"></script>
-<script src="grown.js?v=0.52"></script><script src="chibi.js?v=0.52"></script><script src="deco.js?v=0.52"></script><script src="render.js?v=0.52"></script>
-<script src="sound.js?v=0.52"></script>
-<script src="music.js?v=0.52"></script>
-<script src="talk.js?v=0.52"></script>
-<script src="oldmap.js?v=0.52"></script>
-<script src="mapart.js?v=0.52"></script>
-<script src="net.js?v=0.52"></script>
-<script src="tutor.js?v=0.52"></script>
-<script src="spark.js?v=0.52"></script>
-<script src="stove.js?v=0.52"></script>
-<script src="hush.js?v=0.52"></script>
-<script src="clue.js?v=0.52"></script>
-<script src="riddle.js?v=0.52"></script>
-<script src="wild-ui.js?v=0.52"></script>
-<script src="ui.js?v=0.52"></script>
-<script src="raid.js?v=0.52"></script>
-<script src="play.js?v=0.52"></script><script src="party.js?v=0.52"></script><script src="delve-play.js?v=0.52"></script><script src="duel-play.js?v=0.52"></script><script src="fest-play.js?v=0.52"></script>
-<script src="relic-ui.js?v=0.52"></script><script src="village.js?v=0.52"></script>
-<script src="crew.js?v=0.52"></script>
-<script src="market.js?v=0.52"></script>
-<script src="market-ui.js?v=0.52"></script>
-<script src="crosssave.js?v=0.52"></script>
-<script src="crosssave-ui.js?v=0.52"></script>
-<script src="visit.js?v=0.52"></script>
-<script src="afk.js?v=0.52"></script>
+<script src="mqtt.min.js?v=0.53"></script>
+<script src="shim.js?v=0.53"></script>
+<script src="three.min.js?v=0.53"></script>
+<script src="data.js?v=0.53"></script>
+<script src="places.js?v=0.53"></script>
+<script src="plans.js?v=0.53"></script>
+<script src="cities.js?v=0.53"></script>
+<script src="ways.js?v=0.53"></script>
+<script src="lore.js?v=0.53"></script>
+<script src="people.js?v=0.53"></script>
+<script src="quests.js?v=0.53"></script>
+<script src="tales.js?v=0.53"></script>
+<script src="rooms.js?v=0.53"></script>
+<script src="castle.js?v=0.53"></script>
+<script src="folk.js?v=0.53"></script>
+<script src="vale.js?v=0.53"></script>
+<script src="bazaar.js?v=0.53"></script><script src="delve.js?v=0.53"></script><script src="duel.js?v=0.53"></script><script src="fest.js?v=0.53"></script>
+<script src="wild.js?v=0.53"></script>
+<script src="relic.js?v=0.53"></script>
+<script src="core.js?v=0.53"></script>
+<script src="land.js?v=0.53"></script>
+<script src="world.js?v=0.53"></script>
+<script src="shape.js?v=0.53"></script>
+<script src="anim.js?v=0.53"></script>
+<script src="beast.js?v=0.53"></script>
+<script src="fauna.js?v=0.53"></script>
+<script src="skindata.js?v=0.53"></script><script src="babydata.js?v=0.53"></script>
+<script src="skins.js?v=0.53"></script>
+<script src="models.js?v=0.53"></script>
+<script src="creatures.js?v=0.53"></script>
+<script src="furn.js?v=0.53"></script>
+<script src="town.js?v=0.53"></script>
+<script src="city.js?v=0.53"></script>
+<script src="props.js?v=0.53"></script>
+<script src="wayside.js?v=0.53"></script>
+<script src="site.js?v=0.53"></script>
+<script src="nest.js?v=0.53"></script>
+<script src="keep.js?v=0.53"></script>
+<script src="valley.js?v=0.53"></script>
+<script src="grown.js?v=0.53"></script><script src="chibi.js?v=0.53"></script><script src="deco.js?v=0.53"></script><script src="render.js?v=0.53"></script>
+<script src="sound.js?v=0.53"></script>
+<script src="music.js?v=0.53"></script>
+<script src="talk.js?v=0.53"></script>
+<script src="oldmap.js?v=0.53"></script>
+<script src="mapart.js?v=0.53"></script>
+<script src="net.js?v=0.53"></script>
+<script src="tutor.js?v=0.53"></script>
+<script src="spark.js?v=0.53"></script>
+<script src="stove.js?v=0.53"></script>
+<script src="hush.js?v=0.53"></script>
+<script src="clue.js?v=0.53"></script>
+<script src="riddle.js?v=0.53"></script>
+<script src="wild-ui.js?v=0.53"></script>
+<script src="ui.js?v=0.53"></script>
+<script src="raid.js?v=0.53"></script>
+<script src="play.js?v=0.53"></script><script src="party.js?v=0.53"></script><script src="delve-play.js?v=0.53"></script><script src="duel-play.js?v=0.53"></script><script src="fest-play.js?v=0.53"></script>
+<script src="relic-ui.js?v=0.53"></script><script src="village.js?v=0.53"></script>
+<script src="crew.js?v=0.53"></script>
+<script src="market.js?v=0.53"></script>
+<script src="market-ui.js?v=0.53"></script>
+<script src="crosssave.js?v=0.53"></script>
+<script src="crosssave-ui.js?v=0.53"></script>
+<script src="visit.js?v=0.53"></script>
+<script src="afk.js?v=0.53"></script>
 <script>{
   const l = document.getElementById('load');
   const go = () => { try { Play.start(); Music.start(); requestAnimationFrame(() => requestAnimationFrame(() => { l.classList.add('gone'); setTimeout(() => l.remove(), 700); })); } catch (e) { console.error(e); document.getElementById('lt').textContent = 'The game could not start. Your browser needs WebGL (3D). Reload the page or try another browser.'; } };
